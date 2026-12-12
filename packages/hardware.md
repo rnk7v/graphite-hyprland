@@ -1,6 +1,6 @@
 # Hardware and system integration
 
-Install graphics and firmware packages for the actual machine before starting Hyprland. The installer leaves driver selection to the system owner.
+Install graphics and firmware packages for the actual machine before starting Hyprland. The installer leaves driver selection to the system owner. Arch’s Hyprland package already depends on `mesa` and `xorg-xwayland`.
 
 | Hardware | Typical Arch packages |
 | --- | --- |

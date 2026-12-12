@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: CC0-1.0
 import argparse
+import base64
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
@@ -17,6 +19,9 @@ import uuid
 
 
 REPO = Path(__file__).resolve().parent
+DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+PACMAN = "/usr/bin/pacman"
+SUDO = "/usr/bin/sudo"
 
 
 def rows(name):
@@ -62,20 +67,77 @@ def signature(data, mode):
     return {"type": "file", "mode": mode, "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def inspect(path):
+def preserve_attr(name):
+    return name == "system.posix_acl_access" or name.startswith("user.")
+
+
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def read_entry(path, directory=None):
+    """Read an owned regular file or a symlink without following the final component."""
     try:
-        info = path.lstat()
+        info = os.stat(path, dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
-        return None
+        return None, None
     if info.st_uid != os.getuid():
         raise ValueError(f"File belongs to another user: {path}")
     if stat.S_ISLNK(info.st_mode):
-        return {"type": "link", "target": os.readlink(path)}
-    if stat.S_ISREG(info.st_mode):
-        if info.st_mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
-            raise ValueError(f"Special permission bits on {path}")
-        return signature(path.read_bytes(), stat.S_IMODE(info.st_mode))
-    raise ValueError(f"Expected a regular file or symlink: {path}")
+        return {"type": "link", "target": os.readlink(path, dir_fd=directory)}, None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"Expected a regular file or symlink: {path}")
+    if info.st_mode & (stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX):
+        raise ValueError(f"Special permission bits on {path}")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+    with os.fdopen(fd, "rb") as handle:
+        if identity(os.fstat(fd)) != identity(info):
+            raise ValueError(f"File changed while opening it: {path}")
+        data = handle.read()
+        attrs = {name: base64.b64encode(os.getxattr(fd, name)).decode()
+                 for name in os.listxattr(fd) if preserve_attr(name)}
+        if identity(os.fstat(fd)) != identity(info):
+            raise ValueError(f"File changed while reading it: {path}")
+    entry = signature(data, stat.S_IMODE(info.st_mode))
+    if attrs:
+        entry["attrs"] = attrs
+    return entry, data
+
+
+def read_json(path):
+    entry, data = read_entry(path)
+    if entry is None:
+        return None
+    if data is None:
+        raise ValueError(f"Expected regular installer metadata: {path}")
+    result = json.loads(data)
+    if not isinstance(result, dict):
+        raise ValueError(f"Invalid installer metadata: {path}")
+    return result
+
+
+@contextmanager
+def open_parent(path, create=False):
+    # Pin the parent so a symlink swap cannot redirect the final write.
+    fd = os.open(path.anchor, DIRECTORY)
+    try:
+        for part in path.parent.parts[1:]:
+            try:
+                child = os.open(part, DIRECTORY, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(part, mode=0o700, dir_fd=fd)
+                    os.fsync(fd)
+                except FileExistsError:
+                    pass
+                child = os.open(part, DIRECTORY, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def relative(name):
@@ -106,51 +168,99 @@ class Deployment:
         return target
 
     def installed(self):
-        if not self.current.exists():
+        data = read_json(self.current)
+        if data is None:
             return {"transaction": None, "files": {}}
-        data = json.loads(self.current.read_text())
         if data.get("version") != 1 or data.get("config") != str(self.config):
             raise ValueError(f"Unexpected installation metadata: {self.current}")
         return data
 
-    def apply(self, path, value):
-        if value is None:
-            path.unlink(missing_ok=True)
-            if path.parent.exists():
-                sync_dir(path.parent)
-        elif value["type"] == "file":
-            data = (self.state / relative(value["backup"])).read_bytes()
-            if signature(data, value["mode"])["sha256"] != value["sha256"]:
-                raise ValueError(f"Backup failed its checksum: {value['backup']}")
-            write_file(path, data, value["mode"])
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=path.parent, prefix=".graphite-") as temp:
-                link = Path(temp) / "link"
-                link.symlink_to(value["target"])
-                os.replace(link, path)
-                sync_dir(path.parent)
+    def backup_data(self, value):
+        backup = self.state / relative(value["backup"])
+        try:
+            with open_parent(backup) as fd:
+                _, data = read_entry(backup.name, fd)
+        except FileNotFoundError:
+            data = None
+        if data is None or signature(data, value["mode"])["sha256"] != value["sha256"]:
+            raise ValueError(f"Backup missing or failed its checksum: {backup}")
+        return data
+
+    def apply(self, path, before, after):
+        expected = without_backup(before)
+        if before is None and after is None:
+            return
+        with open_parent(path, create=after is not None) as fd:
+            if read_entry(path.name, fd)[0] != expected:
+                raise ValueError(f"File changed during installation: {path}")
+            if after is None:
+                if expected is not None:
+                    os.unlink(path.name, dir_fd=fd)
+                    os.fsync(fd)
+                return
+
+            name = ".graphite-" + uuid.uuid4().hex
+            try:
+                if after["type"] == "file":
+                    data = self.backup_data(after)
+                    stage = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
+                    with os.fdopen(stage, "wb") as handle:
+                        handle.write(data)
+                        os.fchmod(handle.fileno(), after["mode"])
+                        attrs = after.get("attrs", {})
+                        for attr in os.listxattr(stage):
+                            if preserve_attr(attr) and attr not in attrs:
+                                os.removexattr(stage, attr)
+                        for attr, data in attrs.items():
+                            if not preserve_attr(attr):
+                                raise ValueError(f"Unexpected file attribute: {attr}")
+                            os.setxattr(stage, attr, base64.b64decode(data, validate=True))
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                elif after["type"] == "link":
+                    os.symlink(after["target"], name, dir_fd=fd)
+                else:
+                    raise ValueError(f"Unexpected backup type for {path}")
+
+                cached = os.fstat(fd)
+                current = path.parent.stat(follow_symlinks=False)
+                if (cached.st_dev, cached.st_ino) != (current.st_dev, current.st_ino):
+                    raise ValueError(f"Directory changed during installation: {path.parent}")
+                if expected is None:
+                    os.link(name, path.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                else:
+                    if read_entry(path.name, fd)[0] != expected:
+                        raise ValueError(f"File changed during installation: {path}")
+                    os.replace(name, path.name, src_dir_fd=fd, dst_dir_fd=fd)
+                os.fsync(fd)
+            finally:
+                try:
+                    os.unlink(name, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
 
     def recover(self):
-        if not self.pending.exists():
+        journal = read_json(self.pending)
+        if journal is None:
             return
-        journal = json.loads(self.pending.read_text())
         if self.installed()["transaction"] != journal["transaction"]:
             print("Rolling back unfinished configuration changes.", file=sys.stderr)
             conflicts = []
             for name in reversed(journal["applied"]):
-                change = journal["changes"][name]
-                path = self.destination(name)
-                actual = inspect(path)
-                before = change["before"]
-                if actual == without_backup(before):
-                    continue
-                if actual != without_backup(change["after"]):
-                    conflicts.append(str(path))
-                    continue
-                self.apply(path, before)
+                try:
+                    change = journal["changes"][name]
+                    path = self.destination(name)
+                    actual = read_entry(path)[0]
+                    before = change["before"]
+                    if actual == without_backup(before):
+                        continue
+                    if actual is not None and actual != without_backup(change["after"]):
+                        raise ValueError("destination changed independently")
+                    self.apply(path, actual, before)
+                except (OSError, ValueError) as error:
+                    conflicts.append(f"{name}: {error}")
             if conflicts:
-                raise ValueError(f"Recovery found concurrent edits in {', '.join(conflicts)}. See {self.pending}")
+                raise ValueError(f"Recovery needs attention. See {self.pending}\n" + "\n".join(conflicts))
         self.pending.unlink()
         sync_dir(self.state)
 
@@ -160,7 +270,7 @@ class Deployment:
         conflicts = []
         for name in sorted(existing.keys() | payload.keys()):
             path = self.destination(name)
-            before = inspect(path)
+            before = read_entry(path)[0]
             old = existing.get(name)
             source = payload.get(name)
             if old and before is not None and before != old["installed"]:
@@ -169,6 +279,8 @@ class Deployment:
                 conflicts.append(f"Existing file needs --replace: {path}")
             original = old["original"] if old else before
             after = source[0] if source else original
+            if original and original["type"] == "file" and old:
+                self.backup_data(original)
             if before != without_backup(after) or (source is not None and old is None) or source is None:
                 verb = "Install" if source and before is None else "Replace" if source else "Remove" if after is None else "Restore"
                 print(f"{verb}: {path}")
@@ -188,8 +300,9 @@ class Deployment:
         for name, (before, old, source) in plan.items():
             path = self.destination(name)
             if before and before["type"] == "file":
-                data = path.read_bytes()
-                if signature(data, before["mode"]) != before:
+                with open_parent(path) as parent:
+                    observed, data = read_entry(path.name, parent)
+                if observed != before:
                     raise ValueError(f"File changed during backup: {path}")
                 backup = snapshot / "before" / relative(name)
                 write_file(backup, data)
@@ -213,11 +326,9 @@ class Deployment:
         try:
             for name, change in changes.items():
                 path = self.destination(name)
-                if inspect(path) != without_backup(change["before"]):
-                    raise ValueError(f"File changed during installation: {path}")
                 journal["applied"].append(name)
                 write_json(self.pending, journal)
-                self.apply(path, change["after"])
+                self.apply(path, change["before"], change["after"])
             write_json(self.current, {
                 "version": 1, "transaction": transaction, "config": str(self.config), "files": files,
             })
@@ -249,7 +360,7 @@ def payload():
 def package_command(groups):
     names = [row[0] for row in rows("core.tsv")]
     names.extend(package for group, package, *_ in rows("optional.tsv") if group in groups)
-    return ["pacman", "-Syu", "--needed", *dict.fromkeys(names)]
+    return [PACMAN, "-Syu", "--needed", "--", *dict.fromkeys(names)]
 
 
 def platform_checks():
@@ -258,7 +369,7 @@ def platform_checks():
         raise ValueError("This installer requires Arch Linux.")
     if os.geteuid() == 0:
         raise ValueError("Run the installer as your desktop user.")
-    if not shutil.which("pacman"):
+    if not os.access(PACMAN, os.X_OK):
         raise ValueError("pacman is required.")
 
 
@@ -266,7 +377,7 @@ def check_hyprland():
     if not shutil.which("Hyprland"):
         raise ValueError("Hyprland is missing after package installation.")
     version_info = subprocess.check_output(["Hyprland", "--version-json"], text=True)
-    version = json.loads(version_info)["tag"]
+    version = json.loads(version_info)["version"]
     match = re.match(r"v?(\d+)\.(\d+)", version)
     if not match or tuple(map(int, match.groups())) < (0, 57):
         raise ValueError(f"Hyprland 0.57 or newer is required. Found {version}.")
@@ -301,7 +412,7 @@ def main():
     print(f"Configuration: {deployment.config}")
     print(f"Installer state: {deployment.state}")
     if packages:
-        print("Package transaction: " + shlex.join(["sudo", *packages]), flush=True)
+        print("Package transaction: " + shlex.join([SUDO, *packages]), flush=True)
     if args.dry_run:
         if deployment.pending.exists():
             raise ValueError("An interrupted operation needs recovery. Run again without --dry-run.")
@@ -317,15 +428,15 @@ def main():
         raise ValueError(f"Invalid installer state directory: {deployment.state}")
     if deployment.state.stat().st_mode & 0o077:
         raise ValueError(f"Installer state must be private: {deployment.state}")
-    fd = os.open(deployment.state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    fd = os.open(deployment.state, DIRECTORY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         deployment.recover()
         plan = deployment.plan(desired, replace)
         if packages:
-            if not shutil.which("sudo"):
+            if not os.access(SUDO, os.X_OK):
                 raise ValueError("sudo is unavailable. Run the printed pacman command as root, then use --skip-packages.")
-            subprocess.run(["sudo", *packages], check=True)
+            subprocess.run([SUDO, *packages], check=True)
             check_hyprland()
         if plan:
             deployment.transact(plan)

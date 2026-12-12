@@ -3,7 +3,6 @@ import contextlib
 import io
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -51,7 +50,7 @@ class InstallationTests(unittest.TestCase):
 
     def test_dry_run_is_read_only(self):
         output = self.invoke("install", "--dry-run", "--with", "laptop")
-        self.assertIn("sudo pacman -Syu --needed", output)
+        self.assertIn("/usr/bin/sudo /usr/bin/pacman -Syu --needed", output)
         self.assertIn("brightnessctl", output)
         self.assertFalse(self.config.exists())
         self.assertFalse(self.state.exists())
@@ -135,10 +134,10 @@ class InstallationTests(unittest.TestCase):
             plan = installer.plan(manage.payload(), replace=True)
             actual = installer.apply
 
-            def fail_one_write(path, value):
+            def fail_one_write(path, before, value):
                 if path == self.original and value is not None and value.get("mode") == 0o644:
                     raise OSError("injected write failure")
-                actual(path, value)
+                actual(path, before, value)
 
             with patch.object(installer, "apply", side_effect=fail_one_write):
                 with self.assertRaisesRegex(OSError, "injected write failure"):
@@ -195,11 +194,92 @@ class InstallationTests(unittest.TestCase):
         self.invoke("uninstall")
         self.assertEqual(self.original.read_text(), "original\n")
 
+    def test_uninstall_handles_removed_managed_directory(self):
+        self.invoke("install", "--skip-packages")
+        self.original.unlink()
+        self.original.parent.rmdir()
+        self.invoke("uninstall")
+        self.assertFalse(self.original.parent.exists())
+        self.assertEqual(manage.Deployment().installed()["files"], {})
+
+    def test_corrupt_original_backup_blocks_uninstall_before_writes(self):
+        self.create_original()
+        self.invoke("install", "--skip-packages", "--replace")
+        installer = manage.Deployment()
+        name = installer.installed()["files"]["kitty/kitty.conf"]["original"]["backup"]
+        (installer.state / name).write_text("damaged")
+        self.assertIn("Backup missing or failed its checksum", self.invoke("uninstall", ok=False))
+        for name in manage.payload():
+            self.assertTrue((self.config / name).exists(), name)
+        self.assertFalse(installer.pending.exists())
+
+    def test_restore_preserves_extended_attributes(self):
+        self.create_original()
+        os.setxattr(self.original, "user.release-test", b"original attribute")
+        self.invoke("install", "--skip-packages", "--replace")
+        self.assertNotIn("user.release-test", os.listxattr(self.original))
+        self.invoke("uninstall")
+        self.assertEqual(os.getxattr(self.original, "user.release-test"), b"original attribute")
+
+    def test_recovery_continues_past_concurrent_edit(self):
+        self.create_original()
+        installer = manage.Deployment()
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan = installer.plan(manage.payload(), replace=True)
+            write = manage.write_json
+
+            def interrupt_commit(path, value):
+                if path == installer.current:
+                    raise SystemExit(17)
+                write(path, value)
+
+            with patch.object(manage, "write_json", side_effect=interrupt_commit):
+                with self.assertRaises(SystemExit):
+                    installer.transact(plan)
+
+        conflict = self.config / "waybar/style.css"
+        conflict.write_text("concurrent change")
+        with self.assertRaisesRegex(ValueError, "destination changed independently"):
+            installer.recover()
+        self.assertEqual(self.original.read_text(), "original\n")
+        self.assertEqual(conflict.read_text(), "concurrent change")
+        self.assertTrue(installer.pending.exists())
+        conflict.unlink()
+        installer.recover()
+        self.assertFalse(installer.pending.exists())
+
+    def test_directory_swap_during_write_cannot_redirect_target(self):
+        self.config.mkdir()
+        destination = self.config / "kitty"
+        destination.mkdir()
+        moved = self.config / "moved"
+        other = self.root / "unrelated"
+        other.mkdir()
+        (other / self.original.name).write_text("outside target")
+        installer = manage.Deployment()
+        backup_data = installer.backup_data
+
+        def swap_parent(value):
+            destination.rename(moved)
+            destination.symlink_to(other, target_is_directory=True)
+            return backup_data(value)
+
+        data = b"new"
+        value = manage.signature(data, 0o644)
+        backup = installer.state / "test-file"
+        manage.write_file(backup, data)
+        value["backup"] = "test-file"
+        with patch.object(installer, "backup_data", side_effect=swap_parent):
+            with self.assertRaisesRegex(ValueError, "Directory changed"):
+                installer.apply(self.original, None, value)
+        self.assertEqual((other / self.original.name).read_text(), "outside target")
+        self.assertEqual(list(moved.iterdir()), [])
+
     def test_failed_dependency_transaction_never_replaces_configs(self):
         self.create_original()
         command = [str(manage.REPO / "install.sh"), "--replace"]
         with contextlib.redirect_stdout(io.StringIO()):
-            with patch.object(shutil, "which", return_value="/usr/bin/pacman"), \
+            with patch.object(os, "access", return_value=True), \
                  patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "pacman")), \
                  patch("sys.argv", [*command[:1], "install", "--replace"]):
                 with self.assertRaises(subprocess.CalledProcessError):

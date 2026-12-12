@@ -15,16 +15,19 @@ first() {
     done
     fail "No supported application found ($*)"
 }
-terminal() { exec kitty -1 -- "$desktop" shell "$@"; }
+terminal() {
+    exec kitty --config "$root/kitty/kitty.conf" -1 \
+        --instance-group "graphite-${HYPRLAND_INSTANCE_SIGNATURE:-local}" -- "$desktop" shell "$@"
+}
 
-profile_names() { timeout 3s powerprofilesctl list 2>/dev/null | sed -nE 's/^[ *]*([a-z-]+):[[:space:]]*$/\1/p'; }
+profile_names() { LC_ALL=C timeout 3s powerprofilesctl list 2>/dev/null | sed -nE 's/^[ *]*([a-z-]+):[[:space:]]*$/\1/p'; }
 set_profile() {
     if ! grep -Fxq -- "$1" < <(profile_names); then fail "Power profile unavailable: $1"; return; fi
     powerprofilesctl set "$1" && notice "Power profile: $1"
 }
 brightness() { brightnessctl -c backlight "$@" || fail 'No writable display backlight'; }
-wifi_status() { timeout 3s nmcli radio wifi 2>/dev/null; }
-bluetooth_status() { timeout 3s bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2; exit}'; }
+wifi_status() { LC_ALL=C timeout 3s nmcli radio wifi 2>/dev/null; }
+bluetooth_status() { LC_ALL=C timeout 3s bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2; exit}'; }
 logout() {
     if [[ -n ${UWSM_FINALIZE_VARNAMES:-} ]] && available uwsm && uwsm check is-active hyprland >/dev/null 2>&1; then
         uwsm stop
@@ -56,7 +59,7 @@ keep_awake() (
 )
 
 bar() (
-    local action=$1 pid signal attempt caught
+    local action=$1 pid signal attempt
     session_runtime || return
     exec {lock}>"$runtime/bar.lock" || return
     flock "$lock" || return
@@ -68,9 +71,9 @@ bar() (
         action=start
     fi
     for ((attempt=0; attempt<60; attempt++)); do
-        caught=$(awk '$1 == "SigCgt:" {print $2; exit}' "/proc/$pid/status" 2>/dev/null) || break
+        [[ $(saved_process "$runtime/bar.pid") == "$pid" ]] || break
         # Linux's SIGUSR1 and SIGUSR2 handler masks.
-        if [[ $caught =~ ^[[:xdigit:]]+$ ]] && (( (16#$caught & 0xa00) == 0xa00 )); then
+        if handles_signal "$pid" 0xa00; then
             case $action in
                 start) return 0;;
                 reload) signal=USR2;;
@@ -140,9 +143,8 @@ start() (
     exec {lock}>"$runtime/session.lock" || return
     flock -n "$lock" || return 0
     [[ ! -e $runtime/started ]] || return 0
-    touch -- "$runtime/started" || return
     export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-Hyprland}
-    local -a variables=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP)
+    local -a variables=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE)
     local name
     for name in DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
         [[ -v $name ]] && variables+=("$name")
@@ -154,11 +156,34 @@ start() (
     fi
     mako -c "$root/mako/config" > "$runtime/mako.log" 2>&1 {lock}>&- &
     hypridle -c "$root/hypr/hypridle.conf" > "$runtime/idle.log" 2>&1 {lock}>&- &
-    mkdir -p -- "$data_home/graphite-desktop" || return
     wl-paste --type text --watch "$desktop" clipboard-store > "$runtime/clipboard-text.log" 2>&1 {lock}>&- &
     wl-paste --type image --watch "$desktop" clipboard-store > "$runtime/clipboard-image.log" 2>&1 {lock}>&- &
     wallpaper restore {lock}>&- &
+    touch -- "$runtime/started"
 )
+
+request_lock() {
+    local deadline
+    session_runtime || return
+    if timeout 1s hyprctl -j locked | jq -e '.locked == true' >/dev/null; then
+        return 0
+    fi
+    "$desktop" locker </dev/null > "$runtime/lock.log" 2>&1 &
+    deadline=$((SECONDS + 4))
+    while (( SECONDS < deadline )); do
+        if timeout 1s hyprctl -j locked | jq -e '.locked == true' >/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    fail "Hyprland did not confirm the screen lock. See $runtime/lock.log"
+}
+
+history() {
+    local dir=$data_home/graphite-desktop
+    mkdir -p -- "$dir" || return
+    flock "$dir/clipboard.lock" cliphist -config-path /dev/null -db-path "$dir/clipboard.db" "$@"
+}
 
 settings() {
     local choice
@@ -202,7 +227,7 @@ case ${1:-settings} in
             fail 'NetworkManager is unavailable or inactive'
             exit 1
         fi
-        exec kitty --class graphite-network nmtui;;
+        exec kitty --config "$root/kitty/kitty.conf" --class graphite-network nmtui;;
     bluetooth) launch blueman-manager;;
     system-settings)
         if available systemsettings; then exec systemsettings; fi
@@ -219,7 +244,7 @@ case ${1:-settings} in
         if [[ $address =~ ^0x[0-9a-f]+$ ]]; then
             hyprctl dispatch "hl.dsp.window.close({ window = 'address:$address' })"
         else
-            exec kitty --class graphite-dropterm -- "$desktop" shell
+            exec kitty --config "$root/kitty/kitty.conf" --class graphite-dropterm -- "$desktop" shell
         fi;;
     files)
         if available thunar || available dolphin || available nautilus || available nemo; then
@@ -294,11 +319,10 @@ case ${1:-settings} in
     keyboard)
         if available wvkbd-mobintl; then exec wvkbd-mobintl; fi
         launch squeekboard;;
-    lock)
-        if [[ -n ${XDG_SESSION_ID:-} ]]; then loginctl lock-session "$XDG_SESSION_ID"; else loginctl lock-session; fi;;
+    lock) request_lock;;
     locker)
         session_runtime || exit
-        exec flock -n "$runtime/locker.lock" hyprlock -c "$root/hypr/hyprlock.conf";;
+        exec flock --close --nonblock "$runtime/locker.lock" hyprlock -c "$root/hypr/hyprlock.conf";;
     display-on) hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })';;
     display-off) hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })';;
     session)
@@ -310,20 +334,18 @@ case ${1:-settings} in
             Restart) if confirm 'Restart?'; then systemctl reboot; fi;;
             'Shut down') exec "$desktop" poweroff;;
         esac;;
-    suspend) systemctl suspend || fail 'Suspend failed';;
+    suspend)
+        request_lock || exit
+        systemctl suspend || fail 'Suspend failed';;
     poweroff) if confirm 'Shut down?'; then systemctl poweroff; fi;;
     awake-watch)
         while kill -0 "$PPID" 2>/dev/null && hyprctl -j activeworkspace >/dev/null 2>&1; do sleep 5; done;;
-    clipboard-store)
-        exec cliphist -db-path "$data_home/graphite-desktop/clipboard.db" store;;
-    clipboard|clipboard-wipe)
-        history=(cliphist -db-path "$data_home/graphite-desktop/clipboard.db")
-        if [[ $1 == clipboard-wipe ]]; then
-            if confirm 'Clear clipboard history?'; then "${history[@]}" wipe; fi
-            exit
-        fi
-        entry=$("${history[@]}" list | "${launcher[@]}" --dmenu --only-match --width 70 --prompt 'Clipboard: ') || exit 0
-        [[ -z $entry ]] || printf '%s\n' "$entry" | "${history[@]}" decode | wl-copy;;
+    clipboard-store) history store;;
+    clipboard-wipe)
+        if confirm 'Clear clipboard history?'; then history wipe; fi;;
+    clipboard)
+        entry=$(history list | "${launcher[@]}" --dmenu --only-match --width 70 --prompt 'Clipboard: ') || exit 0
+        [[ -z $entry ]] || printf '%s\n' "$entry" | history decode | wl-copy;;
     emoji)
         emoji=$(awk '/; fully-qualified/ {sub(/^.*# /, ""); print}' /usr/share/unicode/emoji/emoji-test.txt |
             "${launcher[@]}" --dmenu --only-match --prompt 'Emoji: ') || exit 0

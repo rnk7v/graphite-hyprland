@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import time
 
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -25,7 +26,16 @@ with (root / "calls").open("a") as calls:
     print(json.dumps([name, *args]), file=calls)
 
 if name == "hyprctl":
-    print('{"monitor": "External Output"}')
+    if args == ["-j", "locked"]:
+        print(json.dumps({"locked": (root / "locked").exists()}))
+    else:
+        print('{"monitor": "External Output"}')
+elif name == "hyprlock":
+    if os.environ.get("LOCK_FAIL"):
+        sys.exit(1)
+    (root / "locked").touch()
+elif name == "pactl":
+    print("test-sink")
 elif name == "xdg-user-dir":
     print(root / ("Output " + args[0]))
 elif name == "slurp":
@@ -38,6 +48,12 @@ elif name == "grim":
     else:
         Path(args[-1]).write_bytes(b"captured image")
 elif name == "wl-copy":
+    for fd in Path("/proc/self/fd").iterdir():
+        try:
+            target = fd.readlink()
+        except FileNotFoundError:
+            continue
+        assert target.name != "freeze.lock", "clipboard owner inherited the capture lock"
     (root / "clipboard").write_bytes(sys.stdin.buffer.read())
 elif name == "tesseract":
     print("Captured text")
@@ -56,6 +72,8 @@ elif name == "wf-recorder":
     def finish(_signal, _frame):
         Path(args[args.index("-f") + 1]).write_bytes(b"recorded video")
         sys.exit(0)
+    (root / "recording-started").touch()
+    time.sleep(float(os.environ.get("RECORD_DELAY", "0")))
     signal.signal(signal.SIGINT, finish)
     (root / "recording-ready").touch()
     signal.pause()
@@ -75,7 +93,8 @@ class DesktopTests(unittest.TestCase):
         runner.write_text("#!/usr/bin/env python3\n" + COMMANDS)
         runner.chmod(0o755)
         for command in ("hyprctl", "xdg-user-dir", "slurp", "grim", "wl-copy", "tesseract",
-                        "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send", "wf-recorder", "systemctl"):
+                        "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send",
+                        "wf-recorder", "systemctl", "hyprlock", "pactl"):
             (commands / command).symlink_to(runner)
         self.env = {
             "HOME": str(self.root),
@@ -139,18 +158,18 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(state.exists())
         self.assertIn(["awww", "kill", "--namespace", "graphite"], self.calls())
 
-    def test_recording_toggle_finalizes_same_process(self):
-        process = subprocess.Popen([self.desktop, "record-region"], env=self.env)
+    def test_recording_toggle_waits_for_signal_handler_and_uses_pulse_monitor(self):
+        process = subprocess.Popen([self.desktop, "record-audio"], env={**self.env, "RECORD_DELAY": "0.5"})
         try:
             for _ in range(100):
-                if (self.root / "recording-ready").exists() and list(self.root.glob("graphite-*/recorder.pid")):
+                if (self.root / "recording-started").exists() and list(self.root.glob("graphite-*/recorder.pid")):
                     break
                 if process.poll() is not None:
                     self.fail("Recorder exited before the stop action")
                 time.sleep(0.025)
             else:
                 self.fail("Recorder did not become ready")
-            self.run_action("record-region")
+            self.run_action("record-audio")
             self.assertEqual(process.wait(timeout=5), 0)
         finally:
             if process.poll() is None:
@@ -159,3 +178,21 @@ class DesktopTests(unittest.TestCase):
         recording, = (self.root / "Output VIDEOS/Recordings").glob("*.mp4")
         self.assertEqual(recording.read_bytes(), b"recorded video")
         self.assertFalse(list(self.root.glob("graphite-*/recorder.pid")))
+
+        recorded, = [call for call in self.calls() if call[0] == "wf-recorder"]
+        self.assertEqual(recorded[-4:], ["-o", "External Output", "--audio-backend=pulse",
+                                        "--audio=test-sink.monitor"])
+
+    def test_suspend_checks_lock_first(self):
+        self.run_action("suspend")
+        calls = self.calls()
+        locker = next(i for i, call in enumerate(calls) if call[0] == "hyprlock")
+        suspend = calls.index(["systemctl", "suspend"])
+        self.assertIn(["hyprctl", "-j", "locked"], calls[locker + 1:suspend])
+
+    def test_suspend_stops_on_lock_failure(self):
+        result = subprocess.run([self.desktop, "suspend"], env={**self.env, "LOCK_FAIL": "1"},
+                                capture_output=True, text=True, timeout=8)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not confirm the screen lock", result.stderr)
+        self.assertNotIn(["systemctl", "suspend"], self.calls())

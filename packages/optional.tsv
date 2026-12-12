@@ -2,6 +2,7 @@
 # Installer group     Package                 Purpose
 laptop                brightnessctl           Display backlight controls
 power                 power-profiles-daemon   powerprofilesctl, Waybar power profiles
+power                 python-gobject          Required by powerprofilesctl
 network               networkmanager          nmtui and nmcli for an existing NetworkManager setup
 bluetooth             bluez                   Bluetooth service
 bluetooth             bluez-utils             bluetoothctl
@@ -15,4 +16,3 @@ apps                  nano                    Terminal editor
 apps                  imv                     Image viewer
 apps                  noto-fonts              Supplemental font coverage
 uwsm                  uwsm                    Optional systemd session management
-xwayland              xorg-xwayland           Optional X11 application compatibility

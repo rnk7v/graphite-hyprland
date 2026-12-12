@@ -1,28 +1,55 @@
 # Verification
 
-Development checks ran with Arch's Hyprland 0.57.2, Waybar 0.16.0, Fuzzel 1.15.0, Kitty 0.51.1, Mako 1.11.0, Hypridle 0.1.8, and Hyprlock 0.9.8. The active desktop's Lua include graph was read and evaluated against an instrumented Hyprland API that recorded settings and shortcuts without launching any commands.
+Run `./tests/check.sh` as a regular user on Arch with the core packages and `shellcheck` installed. It runs native syntax and isolated file-operation checks against a temporary XDG tree. The desktop-helper tests supply test processes in place of capture, display, and power commands.
 
-| Check | Result |
+| Check | Scope |
 | --- | --- |
-| Appearance | Both graphs resolved to disabled animations, blur, and shadows, 0px rounding, 2px inner gaps, 0px regular outer gaps, and 1px borders. Border and solid-background colors match. The reference's 15px scratchpad inset and 90% window opacity are retained. |
-| Bindings | The reference registers 183 shortcuts. Graphite registers 174, after dropping four private tool bindings, one AI selection binding, three test notifications, and the non-consuming Alt+F4 reminder. The original shutdown chord now confirms. |
-| Syntax | ShellCheck, Bash, Zsh, Python, Lua, Waybar JSON and GTK CSS, Fuzzel's checker, and Kitty's parser passed. Hyprland reported `config ok` on the isolated installation. Hypridle parsed the three timeout rules and Hyprlock reached Wayland connection without reporting a parse error. |
-| Installer | Eleven tests passed for preview, collision refusal, allowlisted install, repeat install, absolute and relative paths, symlinks, mode preservation, edits, restoration, failed package transaction, injected write failure, interruption recovery, and concurrent installation. |
-| Desktop helpers | Six mocked workflow tests passed for screenshot paths, frozen region capture, canceled OCR, translation consent, shutdown confirmation, wallpaper persistence, and recording finalization. |
-| Packages | Package names were checked against Arch sync metadata. Installed executable owners and missing optional executable providers were checked separately. |
-| Privacy | The publication allowlist was checked against the Git tree and its text scanned for credentials, private paths and identifiers, keys, database or archive files, and generated or copied private state. |
-| Live desktop | A private virtual session could not start because the sandbox refused a private Unix socket bind. Live rendering, key delivery, lock authentication, suspend, portal sharing, and first-boot hardware behavior remain unverified. |
+| Native parsers | Hyprland 0.57.2 Lua config, Fuzzel, Kitty, Waybar JSON and GTK CSS, Bash, Zsh, and Python |
+| Installer | Initial and repeated installs, upgrade and restoration, paths with spaces and quotes, relative XDG fallback, symlinks, permission and attribute preservation, concurrent writes, corrupt backups, failed writes, and interrupted recovery |
+| Desktop logic | Launcher and workspace bindings, screenshot paths, frozen region cleanup, consent for translation and power actions, lock-before-suspend ordering, wallpaper persistence, recorder stop, and native cliphist privacy behavior |
+| Reference | 174 of the reference's 183 shortcut chords. Four private tool bindings, an AI selection binding, three test notifications, and an Alt+F4 reminder were omitted. Colors, opacity, border and gap values, and the 15px scratchpad inset were verified through the Lua config graph. |
+| Release contents | Exact tracked tree checked against the publication allowlist, Arch package manifests, and the file-level license inventory |
 
-Run the repeatable checks on Arch as a regular user. They use a temporary XDG tree and skip package installation.
+The development sandbox denied Unix socket creation, blocking a nested graphical session. The native Hyprland config verifier still reports its parser result. Actual rendering, input and lock authentication, suspend and resume, and screen sharing require the following acceptance run.
 
-```sh
-./tests/check.sh
-```
+## Graphical acceptance on isolated Arch
 
-The test runner needs the project's core packages plus `lua` and `shellcheck`. Arch's Hyprland config verifier may print an IPC socket diagnostic in restricted environments. Its parser result is printed separately.
+1. Use a disposable Arch VM with Wayland-capable graphics and virtual audio, or a spare device. Create a regular test user and snapshot the guest. Use a scratch VM profile and test data. To run against the unpublished commit, make a Git bundle on the development machine and copy only that bundle into the guest.
 
-## Differences from the reference
+   ```sh
+   git --git-dir=.rice-git --work-tree=. bundle create graphite-v1.0.0.bundle main
+   ```
 
-The desktop starts with a solid graphite background. Waybar starts on the first show request and uses the same toggle chord. The Zsh fallback is scoped to Graphite's terminal shortcuts. Kitty's custom search kitten and remote-control rules are replaced by built-in scrollback search. The system cursor theme follows the user's setup until a cursor theme is selected locally. Graphite uses generic app launchers, derives monitor settings from the actual outputs, and enables Wayland portals and its Polkit agent for ordinary desktop use. It applies 90% opacity to ordinary windows and full opacity to fullscreen windows. Browser-specific opacity can be added locally.
+2. In the guest, install the prerequisites, clone the bundle, match `git rev-parse HEAD` to the release commit, then install as the guest user. The dry run should list the intended packages and XDG destinations.
 
-Optional groups cover laptop brightness, power profiles, networking tools, Bluetooth, the on-screen keyboard, translation, everyday apps, UWSM, and XWayland. Graphite's runtime starts clipboard watchers, Mako, Hypridle, and the Polkit agent, with Waybar and the wallpaper daemon launched as needed. Keyring startup, audio effects, shell-specific state, personal automation, and game or VPN integrations are outside the default session.
+   ```sh
+   sudo pacman -Syu --needed git python shellcheck
+   git clone -b main /path/to/graphite-v1.0.0.bundle graphite-hyprland
+   cd graphite-hyprland
+   git rev-parse HEAD
+   ./install.sh --dry-run --with apps
+   ./install.sh --with apps
+   ./tests/check.sh
+   start-hyprland
+   ```
+
+3. In Hyprland, check `hyprctl configerrors`, then open two windows. Confirm the graphite colors, square corners, 1px borders, narrow gaps, and immediate transitions. Check **Super+J** starts and toggles Waybar. Exercise Fuzzel, Kitty, Mako with `notify-send Graphite "Test notification"`, window focus and move, workspace focus and move, and the scratchpad. Add or resize a virtual display, confirm the preferred mode with `hyprctl monitors`, and test an explicit scale in `local.lua`.
+4. Copy two test strings and recover the earlier one with **Super+V**. Save a screenshot, capture a frozen region, OCR visible text, and record both a region and an output with system audio. Play back the files. Select and clear a local wallpaper, then relaunch the session to check wallpaper persistence. Test application screen sharing through a portal client if installed.
+5. Lock and unlock with the guest user's password. Test idle locking, display off and resume, manual suspend and resume, and session-menu cancellation and logout. For a shorter idle cycle, temporarily lower the three Hypridle timeouts inside the disposable guest, then restore the original file. Try the optional UWSM session if you intend to use it. Check brightness, power profiles, and any vendor-specific driver or suspend behavior on disposable hardware that exposes those capabilities.
+6. Back at the guest TTY, verify an upgrade over the previous tree and restoration with custom XDG locations. The following creates a pre-existing Kitty file, installs from the previous commit, then upgrades using the same destinations. Both the original contents and mode should return after uninstall.
+
+   ```sh
+   git worktree add --detach ../graphite-before e2968b9
+   export XDG_CONFIG_HOME="$HOME/test config" XDG_STATE_HOME="$HOME/test state"
+   mkdir -p "$XDG_CONFIG_HOME/kitty"
+   printf 'font_size 13\n' > "$XDG_CONFIG_HOME/kitty/kitty.conf"
+   chmod 640 "$XDG_CONFIG_HOME/kitty/kitty.conf"
+   ../graphite-before/install.sh --skip-packages --replace
+   ./install.sh --skip-packages
+   ./install.sh --skip-packages
+   ./uninstall.sh --dry-run
+   ./uninstall.sh
+   grep -Fx 'font_size 13' "$XDG_CONFIG_HOME/kitty/kitty.conf"
+   test "$(stat -c %a "$XDG_CONFIG_HOME/kitty/kitty.conf")" = 640
+   test ! -e "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+   ```

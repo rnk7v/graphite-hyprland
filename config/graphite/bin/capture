@@ -30,7 +30,7 @@ freeze_region() (
         return
     fi
     geometry=$(slurp) && [[ -n $geometry ]] || return 0
-    grim -g "$geometry" - | wl-copy --type image/png
+    grim -g "$geometry" - | wl-copy --type image/png {lock}>&-
 )
 
 screenshot() {
@@ -86,13 +86,22 @@ lens() {
 }
 
 record() (
-    local mode=$1 pid file directory monitor geometry sink result
+    local mode=$1 pid file directory monitor geometry sink result attempt
     local -a args=()
     session_runtime || return
     exec {lock}>"$runtime/recorder.lock" || return
     flock -n "$lock" || return 0
     if pid=$(saved_process "$runtime/recorder.pid"); then
-        kill -INT "$pid" && notice 'Stopping recording'
+        for ((attempt=0; attempt<40; attempt++)); do
+            [[ $(saved_process "$runtime/recorder.pid") == "$pid" ]] || return 0
+            # A background process inherits SIGINT ignored until its handler is ready.
+            if handles_signal "$pid" 0x02; then
+                kill -INT "$pid" && notice 'Stopping recording'
+                return
+            fi
+            sleep 0.05
+        done
+        fail "Recorder is still starting. See $runtime/recorder.log"
         return
     fi
 
@@ -105,17 +114,18 @@ record() (
     fi
     if [[ $mode == record-audio ]]; then
         sink=$(pactl get-default-sink) && [[ -n $sink ]] || { fail 'No audio sink available'; return; }
-        args+=(--audio="$sink.monitor")
+        args+=(--audio-backend=pulse --audio="$sink.monitor")
     fi
     directory=$(user_dir VIDEOS Videos)/Recordings
     mkdir -p -- "$directory" || return
     file=$(mktemp -- "$directory/Recording-$(date +%Y%m%d-%H%M%S).XXXXXX.mp4") || return
     wf-recorder --overwrite -f "$file" "${args[@]}" > "$runtime/recorder.log" 2>&1 {lock}>&- &
     pid=$!
-    if remember_process "$runtime/recorder.pid" "$pid"; then
+    remember_process "$runtime/recorder.pid" "$pid" || true
+    flock -u "$lock"
+    if [[ $(saved_process "$runtime/recorder.pid") == "$pid" ]]; then
         notice 'Recording started. Use a recording shortcut to stop.'
     fi
-    flock -u "$lock"
     wait "$pid"
     result=$?
     flock "$lock" || return

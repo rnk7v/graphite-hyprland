@@ -11,7 +11,9 @@ chmod 700 "$scope/runtime"
 export HOME="$scope/home" XDG_RUNTIME_DIR="$scope/runtime"
 export XDG_STATE_HOME="$scope/state" XDG_CACHE_HOME="$scope/cache" XDG_DATA_HOME="$scope/data"
 export XDG_CONFIG_HOME="$scope/config with spaces and 'quotes'"
-unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+unset WAYLAND_DISPLAY DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$scope/runtime/no-session-bus"
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$scope/runtime/no-system-bus"
 export PYTHONDONTWRITEBYTECODE=1
 export PATH=/usr/bin:/bin
 
@@ -28,6 +30,32 @@ for file in "$XDG_CONFIG_HOME"/hypr/hyprland.lua "$XDG_CONFIG_HOME"/hypr/graphit
 done
 lua tests/config.lua "$XDG_CONFIG_HOME"
 python3 -m json.tool "$XDG_CONFIG_HOME/waybar/config.jsonc" >/dev/null
+python3 - "$XDG_CONFIG_HOME/waybar/style.css" <<'PYTHON'
+import ctypes
+import os
+import sys
+
+gtk = ctypes.CDLL("libgtk-3.so.0")
+gtk.gtk_css_provider_new.restype = ctypes.c_void_p
+gtk.gtk_css_provider_load_from_path.argtypes = (
+    ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p),
+)
+error = ctypes.c_void_p()
+if not gtk.gtk_css_provider_load_from_path(
+    gtk.gtk_css_provider_new(), os.fsencode(sys.argv[1]), ctypes.byref(error)
+):
+    raise SystemExit("GTK rejected the Waybar stylesheet")
+PYTHON
+
+desktop=$XDG_CONFIG_HOME/graphite/bin/desktop
+printf 'isolated clipboard sample' |
+    XDG_CONFIG_HOME=relative-config XDG_CACHE_HOME=relative-cache "$desktop" clipboard-store
+printf 'sensitive clipboard sample' | CLIPBOARD_STATE=sensitive "$desktop" clipboard-store
+db=$XDG_DATA_HOME/graphite-desktop/clipboard.db
+entries=$(cliphist -config-path /dev/null -db-path "$db" list)
+[[ $entries == *'isolated clipboard sample' && $entries != *'sensitive clipboard sample'* ]]
+[[ $(stat -c %a "$db") == 600 ]]
+
 fuzzel --config "$XDG_CONFIG_HOME/fuzzel/fuzzel.ini" --check-config
 kitty +runpy 'from kitty.config import load_config; import sys; errors = []; load_config(sys.argv[1], accumulate_bad_lines=errors); print(*errors, sep="\n"); sys.exit(bool(errors))' "$XDG_CONFIG_HOME/kitty/kitty.conf"
 Hyprland --verify-config -c "$XDG_CONFIG_HOME/hypr/hyprland.lua"
