@@ -1,10 +1,10 @@
 # Graphite Hyprland
 
-**Release candidate: v2.0.0-rc.1.** The Ultra implementation has undergone automated checks; full graphical acceptance and hardware-specific compatibility are not yet established. See [verification](docs/verification.md). The stable v1 release remains available.
+**Follow-up development branch (unreleased).** The published v2.0.0-rc.1 passed all 39 native Arch automated tests. The refinements on this branch require a new native validation run before tagging another candidate; full graphical acceptance and hardware-specific compatibility are not yet established. See [verification](docs/verification.md). The stable v1 release remains available.
 
-A standalone Arch Linux desktop with an opaque graphite palette, square windows, Foot, and Thunar. Hold **Super+J** to peek at Waybar and press **Super+Shift+J** to pin it. Hyprland uses 2px inner gaps, zero outer gaps on regular workspaces, and 1px borders. Animations, blur, and shadows are disabled.
+A standalone Arch Linux desktop with an opaque graphite palette, square windows, Foot, and Thunar. Hold **Super+J** to peek at Waybar and press **Super+Shift+J** to pin it. Hyprland uses zero inner and outer gaps on regular workspaces, and 1px borders. Animations, blur, and shadows are disabled.
 
-Press **Super+A** for Fuzzel, **Super+Enter** for Foot, **Super+G** for quick settings, and **Super+/** for searchable shortcuts. In Foot, **Ctrl+Shift+Alt+C** copies scrollback. Graphite includes clipboard history, screenshots, recording, offline OCR, media controls, systemd-managed Mako notifications, and a Hyprlock session.
+Press **Super+A** for Fuzzel, **Super+Enter** for Foot, **Super+G** for quick settings, and **Super+/** for searchable shortcuts. In Foot, **Ctrl+A** or **Ctrl+Shift+Alt+C** copies scrollback. Graphite includes clipboard history, screenshots, recording, offline OCR, media controls, systemd-managed Mako notifications, and a Hyprlock session.
 
 ## Install
 
@@ -14,12 +14,13 @@ Use an up-to-date Arch Linux system with a working graphics driver and a regular
 sudo pacman -Syu --needed git python
 git clone https://github.com/rnk7v/graphite-hyprland.git
 cd graphite-hyprland
+# Published tested candidate (the unreleased branch has additional refinements):
 git checkout v2.0.0-rc.1
 ./install.sh --dry-run
 ./install.sh
 ```
 
-Add `--with laptop` for brightness keys, `--with network` for NetworkManager Wi-Fi controls, or `--with apps` for a browser and editors. You can repeat `--with` to combine groups. Review the [core packages](packages/core.tsv), [optional groups](packages/optional.tsv), and [hardware notes](packages/hardware.md). If you handle packages yourself, run the package command shown by the preview as an administrator, then run `./install.sh --skip-packages`.
+Add `--with laptop` for brightness keys, `--with network` for NetworkManager Wi-Fi controls, `--with apps` for a browser and editors, or `--with visualizers` for CAVA and CMatrix. You can repeat `--with` to combine groups. Review the [core packages](packages/core.tsv), [optional groups](packages/optional.tsv), and [hardware notes](packages/hardware.md). If you handle packages yourself, run the package command shown by the preview as an administrator, then run `./install.sh --skip-packages`.
 
 On a desktop with pre-existing configuration, run from a TTY or a different session. Preview with `./install.sh --dry-run --replace`, then use `./install.sh --replace` to back up and replace the listed files. To upgrade, check out the desired release and rerun the installer from a TTY. Graphite preserves the originals from your first installation, restores the original Kitty configuration during the v1 upgrade, and reports locally edited managed files. To return to v1, run the v2 uninstaller before checking out and installing v1. Use `--skip-packages` for a configuration-only change when the target release's dependencies are installed.
 
