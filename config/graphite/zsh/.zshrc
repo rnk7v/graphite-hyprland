@@ -31,6 +31,38 @@ bindkey '^[^[[D' backward-word
 bindkey '^[^[[C' forward-word
 bindkey '^H' backward-kill-word
 
+# Foot's modified-key sequences are distinct from ordinary Enter.
+bindkey '\e[27;5;13~' accept-line
+_graphite_ignore_key() { return 0; }
+zle -N _graphite_ignore_key
+for _graphite_keycode in 59 39 46 44; do
+    bindkey "\e[27;5;${_graphite_keycode}~" _graphite_ignore_key
+done
+unset _graphite_keycode
+
+# Optional visualizers. Keep the originating interactive shell alive.
+# These cell dimensions can be overridden for other display/font combinations.
+_graphite_visualizer() {
+    foot --fullscreen -o pad=0x0 \
+        -o "line-height=${GRAPHITE_VISUALIZER_LINE_HEIGHT:-20px}" \
+        -o "letter-spacing=${GRAPHITE_VISUALIZER_LETTER_SPACING:-1px}" \
+        -- "$@"
+}
+if [[ -x /usr/bin/cava ]]; then
+    cava() { _graphite_visualizer /usr/bin/cava "$@" }
+fi
+if [[ -x /usr/bin/cmatrix ]]; then
+    cm() {
+        _graphite_visualizer sh -c '
+            unset LINES COLUMNS
+            export TERM=xterm-256color
+            printf "\033]4;0;#000000\007\033]11;#000000\007"
+            sleep 0.2
+            exec /usr/bin/cmatrix -ab -u 3 -C white "$@"
+        ' sh "$@"
+    }
+fi
+
 alias ll='ls -lah'
 alias la='ls -A'
 alias l='ls -lh'
