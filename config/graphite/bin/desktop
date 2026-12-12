@@ -184,6 +184,16 @@ history() {
     flock "$dir/clipboard.lock" cliphist -config-path /dev/null -db-path "$dir/clipboard.db" "$@"
 }
 
+restore_clipboard() (
+    local entry file
+    entry=$(history list | "${launcher[@]}" --dmenu --only-match --width 58 --prompt 'Clipboard: ') || return 0
+    [[ -n $entry ]] || return 0
+    file=$(mktemp -- "${XDG_RUNTIME_DIR:-/tmp}/graphite-clipboard.XXXXXX") || return
+    trap 'rm -f -- "$file"' EXIT
+    printf '%s\n' "$entry" | history decode > "$file" || { fail 'Could not restore the clipboard item'; return; }
+    wl-copy < "$file" || fail 'Could not copy the clipboard item'
+)
+
 settings() {
     local choice
     choice=$(choose Settings 'Wi-Fi' 'Bluetooth' 'Sound' 'Brightness' 'Power profile' \
@@ -238,7 +248,8 @@ case ${1:-settings} in
             notice 'Wi-Fi connected'
         else
             printf '\nPress Enter to close.\n'
-            read -r
+            read -r || true
+            exit 1
         fi;;
     bluetooth)
         case $(bluetooth_status) in
@@ -375,9 +386,7 @@ case ${1:-settings} in
     clipboard-store) history store;;
     clipboard-wipe)
         if confirm 'Clear clipboard history?'; then history wipe; fi;;
-    clipboard)
-        entry=$(history list | "${launcher[@]}" --dmenu --only-match --width 58 --prompt 'Clipboard: ') || exit 0
-        [[ -z $entry ]] || printf '%s\n' "$entry" | history decode | wl-copy;;
+    clipboard) restore_clipboard;;
     emoji)
         emoji=$(awk '/; fully-qualified/ {sub(/^.*# /, ""); print}' /usr/share/unicode/emoji/emoji-test.txt |
             "${launcher[@]}" --dmenu --only-match --prompt 'Emoji: ') || exit 0

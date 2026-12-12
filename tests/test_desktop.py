@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: CC0-1.0
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import time
@@ -39,15 +41,22 @@ elif name == "pactl":
 elif name == "xdg-user-dir":
     print(root / ("Output " + args[0]))
 elif name == "slurp":
+    if os.environ.get("BLOCK_REGION"):
+        (root / "selector-pid").write_text(str(os.getpid()))
+        signal.pause()
     if os.environ.get("CANCEL_REGION"):
         sys.exit(1)
     print("15,30 200x150")
 elif name == "grim":
+    if os.environ.get("FAIL_CAPTURE"):
+        sys.exit(1)
     if args[-1] == "-":
         sys.stdout.buffer.write(b"captured image")
     else:
         Path(args[-1]).write_bytes(b"captured image")
 elif name == "wl-copy":
+    if os.environ.get("FAIL_COPY"):
+        sys.exit(1)
     for fd in Path("/proc/self/fd").iterdir():
         try:
             target = fd.readlink()
@@ -55,6 +64,14 @@ elif name == "wl-copy":
             continue
         assert target.name != "freeze.lock", "clipboard owner inherited the capture lock"
     (root / "clipboard").write_bytes(sys.stdin.buffer.read())
+elif name == "cliphist":
+    if args[-1] == "list":
+        print("1\tselected item")
+    elif args[-1] == "decode":
+        sys.stdin.read()
+        sys.stdout.buffer.write(b"decoded item")
+        if os.environ.get("FAIL_DECODE"):
+            sys.exit(1)
 elif name == "tesseract":
     print("Captured text")
 elif name == "trans":
@@ -84,11 +101,16 @@ elif name == "nmcli":
         print(r":Cafe\: North\\hall:22\:33\:44\:55\:66\:88:28:WPA3:wlan0")
         print(r":Cafe\: North\\hall:22\:33\:44\:55\:66\:99:90::wlan0")
         print(r"::22\:33\:44\:55\:66\:00:50:WPA2:wlan0")
+    elif "connect" in args and os.environ.get("FAIL_WIFI_CONNECT"):
+        sys.exit(1)
 elif name == "zenity":
     print(root / "wallpaper 'local'.png")
 elif name == "hyprpicker":
+    (root / "picker-pid").write_text(str(os.getpid()))
     signal.pause()
 elif name == "wf-recorder":
+    if os.environ.get("FAIL_RECORD"):
+        sys.exit(2)
     def finish(_signal, _frame):
         Path(args[args.index("-f") + 1]).write_bytes(b"recorded video")
         sys.exit(0)
@@ -116,7 +138,7 @@ class DesktopTests(unittest.TestCase):
                         "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send",
                         "wf-recorder", "systemctl", "hyprlock", "pactl", "nmcli", "kitty",
                         "dbus-update-activation-environment", "hyprpolkitagent", "mako",
-                        "hypridle", "wl-paste"):
+                        "hypridle", "wl-paste", "cliphist"):
             (commands / command).symlink_to(runner)
         self.env = {
             "HOME": str(self.root),
@@ -151,13 +173,70 @@ class DesktopTests(unittest.TestCase):
         grim, = [call for call in self.calls() if call[0] == "grim"]
         self.assertEqual(grim[1:3], ["-o", "External Output"])
 
+    def test_failed_screenshot_and_region_keep_previous_clipboard(self):
+        clipboard = self.root / "clipboard"
+        clipboard.write_bytes(b"previous clipboard contents")
+        for action in ("screenshot", "screenshot-save", "region"):
+            with self.subTest(action=action):
+                result = subprocess.run([self.desktop, action], env={**self.env, "FAIL_CAPTURE": "1"},
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(clipboard.read_bytes(), b"previous clipboard contents")
+        self.assertNotIn("wl-copy", [call[0] for call in self.calls()])
+        self.assertFalse(list(self.root.rglob("*.png")))
+
+    def test_saved_screenshot_survives_clipboard_failure(self):
+        result = subprocess.run([self.desktop, "screenshot-save"], env={**self.env, "FAIL_COPY": "1"},
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Screenshot saved to", result.stderr)
+        screenshot, = self.root.rglob("*.png")
+        self.assertEqual(screenshot.read_bytes(), b"captured image")
+
+    def test_clipboard_decode_failure_keeps_previous_item(self):
+        clipboard = self.root / "clipboard"
+        clipboard.write_bytes(b"previous clipboard contents")
+        result = subprocess.run([self.desktop, "clipboard"], env={**self.env, "FAIL_DECODE": "1"},
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(clipboard.read_bytes(), b"previous clipboard contents")
+        self.run_action("clipboard")
+        self.assertEqual(clipboard.read_bytes(), b"decoded item")
+        self.assertFalse(list(self.root.glob("graphite-clipboard.*")))
+
     def test_frozen_region_copies_capture_and_cleans_up(self):
         self.run_action("region", CANCEL_REGION="1")
         self.assertFalse((self.root / "clipboard").exists())
         self.run_action("region")
         self.assertEqual((self.root / "clipboard").read_bytes(), b"captured image")
         self.assertIn(["hyprpicker", "--render-inactive", "--no-zoom"], self.calls())
-        self.assertIn(["grim", "-g", "15,30 200x150", "-"], self.calls())
+        grim, = [call for call in self.calls() if call[0] == "grim"]
+        self.assertEqual(grim[1:3], ["-g", "15,30 200x150"])
+        self.assertFalse(list(self.root.rglob("freeze.*.png")))
+
+    def test_terminating_frozen_region_releases_picker_and_capture_lock(self):
+        process = subprocess.Popen([self.desktop, "region"], env={**self.env, "BLOCK_REGION": "1"},
+                                   start_new_session=True)
+        try:
+            paths = [self.root / name for name in ("picker-pid", "selector-pid")]
+            for _ in range(100):
+                if all(path.exists() and path.stat().st_size for path in paths):
+                    break
+                time.sleep(0.025)
+            else:
+                self.fail("Selector did not start")
+            pids = [int(path.read_text()) for path in paths]
+            process.terminate()
+            self.assertEqual(process.wait(timeout=3), 143)
+            for pid in pids:
+                self.assertFalse(Path(f"/proc/{pid}").exists())
+            self.assertFalse(any(path.is_dir() for path in self.root.rglob("freeze.*")))
+            self.run_action("region")
+            self.assertEqual((self.root / "clipboard").read_bytes(), b"captured image")
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
 
     def test_ocr_cancel_and_confirmed_translation(self):
         self.run_action("ocr", CANCEL_REGION="1")
@@ -214,6 +293,32 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(recorded[-4:], ["-o", "External Output", "--audio-backend=pulse",
                                         "--audio=test-sink.monitor"])
 
+    def test_recorder_finalizes_when_supervisor_is_terminated(self):
+        process = subprocess.Popen([self.desktop, "record-screen"], env=self.env, start_new_session=True)
+        try:
+            for _ in range(100):
+                if (self.root / "recording-ready").exists() and list(self.root.glob("graphite-*/recorder.pid")):
+                    break
+                time.sleep(0.025)
+            else:
+                self.fail("Recorder did not become ready")
+            process.terminate()
+            self.assertEqual(process.wait(timeout=5), 143)
+            recording, = self.root.rglob("*.mp4")
+            self.assertEqual(recording.read_bytes(), b"recorded video")
+            self.assertFalse(list(self.root.glob("graphite-*/recorder.pid")))
+        finally:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
+
+    def test_failed_recorder_removes_empty_output_and_pid_file(self):
+        result = subprocess.run([self.desktop, "record-screen"], env={**self.env, "FAIL_RECORD": "1"},
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(list(self.root.rglob("*.mp4")))
+        self.assertFalse(list(self.root.rglob("recorder.pid")))
+
     def test_suspend_checks_lock_first(self):
         self.run_action("suspend")
         calls = self.calls()
@@ -261,3 +366,12 @@ class DesktopTests(unittest.TestCase):
         self.run_action("network", WIFI_RADIO="disabled", CHOOSE="Turn Wi-Fi on")
         self.assertFalse(any("--rescan" in call for call in self.calls()))
         self.assertIn(["nmcli", "--wait", "5", "radio", "wifi", "on"], self.calls())
+
+    def test_wifi_connection_errors_return_failure(self):
+        env = {**self.env, "FAIL_WIFI_CONNECT": "1", "CHOOSE": "Cafe:"}
+        result = subprocess.run([self.desktop, "network"], env=env, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"Wi-Fi connection failed", result.stdout)
+        result = subprocess.run([self.desktop, "wifi-auth", "22:33:44:55:66:77", "wlan0"],
+                                env=env, input=b"\n", capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 1)

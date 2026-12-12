@@ -77,14 +77,15 @@ def notice(title, detail=""):
 def connect(point):
     active, ssid, bssid, _, security, device = point
     if active:
-        return
+        return 0
     result = nm("device", "wifi", "connect", bssid, "ifname", device, wait=45)
     if not result.returncode:
         notice("Wi-Fi connected", label(ssid))
-        return
+        return 0
     notice("Wi-Fi connection failed", label(result.stderr.strip()))
     if security not in ("", "--") and select("Wi-Fi", ["Cancel", "Retry with a terminal password prompt…"]) == 1:
         os.execv(DESKTOP, [str(DESKTOP), "wifi-connect", bssid, device])
+    return 1
 
 
 def manage():
@@ -123,7 +124,7 @@ def manage():
         if action == "off" and select("Disconnect Wi-Fi?", ["Cancel", "Turn Wi-Fi off"]) != 1:
             return 0
         if isinstance(action, tuple):
-            connect(action)
+            return connect(action)
         else:
             result = nm("radio", "wifi", action)
             if result.returncode:

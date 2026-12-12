@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: CC0-1.0
 # Arch package        Runtime commands or purpose
 bash                  bash
-coreutils             date dirname env mkdir mktemp mv printenv rm shuf sleep sort stat timeout touch cut
+coreutils             date dirname env mkdir mktemp mv printenv rm rmdir shuf sleep sort stat timeout touch cut
 dbus                  dbus-update-activation-environment
 findutils             find
 gawk                  awk

@@ -12,32 +12,58 @@ region() {
     grim -g "$geometry" "$1"
 }
 
-freeze_region() (
-    local picker started geometry
+freeze_region() {
+    local geometry
     session_runtime || return
     exec {lock}>"$runtime/freeze.lock" || return
     flock -n "$lock" || return 0
+    scratch=$(mktemp -d -- "$runtime/freeze.XXXXXX") || return
+    picker='' started='' selector=''
+    trap '
+        if [[ -n $selector ]]; then
+            kill "$selector" 2>/dev/null || true
+            wait "$selector" 2>/dev/null || true
+        fi
+        if [[ -n $started && $started == "$(process_start "$picker")" ]]; then
+            kill "$picker" 2>/dev/null || true
+            wait "$picker" 2>/dev/null || true
+        fi
+        rm -f -- "$scratch/geometry" "$scratch/image.png"
+        rmdir -- "$scratch"
+    ' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     hyprpicker --render-inactive --no-zoom > "$runtime/freeze.log" 2>&1 {lock}>&- &
     picker=$!
     started=$(process_start "$picker")
-    trap 'if [[ -n $started && $started == "$(process_start "$picker")" ]]; then
-        kill "$picker" 2>/dev/null || true
-        wait "$picker" 2>/dev/null || true
-    fi' EXIT
     sleep 0.2
     if [[ -z $started || $started != "$(process_start "$picker")" ]]; then
         fail "Could not freeze the screen. See $runtime/freeze.log"
         return
     fi
-    geometry=$(slurp) && [[ -n $geometry ]] || return 0
-    grim -g "$geometry" - | wl-copy --type image/png {lock}>&-
-)
+    # Waiting for the child directly lets Bash handle a signal during selection.
+    slurp > "$scratch/geometry" {lock}>&- &
+    selector=$!
+    if wait "$selector"; then
+        selector=
+    else
+        selector=
+        return 0
+    fi
+    IFS= read -r geometry < "$scratch/geometry" && [[ -n $geometry ]] || return 0
+    grim -g "$geometry" "$scratch/image.png" || { fail 'Region capture failed'; return; }
+    wl-copy --type image/png < "$scratch/image.png" {lock}>&- || fail 'Could not copy the region'
+}
 
-screenshot() {
+screenshot() (
     local monitor directory file
     monitor=$(output) || { fail 'No active monitor'; return; }
     if [[ $1 == screenshot ]]; then
-        grim -o "$monitor" - | wl-copy --type image/png
+        file=$(mktemp -- "${XDG_RUNTIME_DIR:-/tmp}/graphite-screenshot.XXXXXX.png") || return
+        trap 'rm -f -- "$file"' EXIT
+        grim -o "$monitor" "$file" || { fail 'Screenshot failed'; return; }
+        wl-copy --type image/png < "$file" || fail 'Could not copy the screenshot'
         return
     fi
 
@@ -49,8 +75,12 @@ screenshot() {
         fail 'Screenshot failed'
         return
     fi
-    wl-copy --type image/png < "$file" && notice 'Screenshot saved' "$file"
-}
+    if ! wl-copy --type image/png < "$file"; then
+        fail "Screenshot saved to $file. Could not copy it to the clipboard."
+        return
+    fi
+    notice 'Screenshot saved' "$file"
+)
 
 ocr() (
     local file text translated
@@ -85,8 +115,8 @@ lens() {
     xdg-open 'https://lens.google.com/'
 }
 
-record() (
-    local mode=$1 pid file directory monitor geometry sink result attempt
+record() {
+    local mode=$1 pid file directory monitor geometry sink result attempt interrupted=0 status recorded_pid
     local -a args=()
     session_runtime || return
     exec {lock}>"$runtime/recorder.lock" || return
@@ -121,13 +151,29 @@ record() (
     file=$(mktemp -- "$directory/Recording-$(date +%Y%m%d-%H%M%S).XXXXXX.mp4") || return
     wf-recorder --overwrite -f "$file" "${args[@]}" > "$runtime/recorder.log" 2>&1 {lock}>&- &
     pid=$!
+    # Finish the encoder if the shortcut's supervising process is interrupted.
+    trap 'interrupted=129' HUP
+    trap 'interrupted=130' INT
+    trap 'interrupted=143' TERM
     remember_process "$runtime/recorder.pid" "$pid" || true
     flock -u "$lock"
     if [[ $(saved_process "$runtime/recorder.pid") == "$pid" ]]; then
         notice 'Recording started. Use a recording shortcut to stop.'
     fi
-    wait "$pid"
-    result=$?
+    if ((interrupted == 0)); then
+        wait "$pid"
+        result=$?
+    fi
+    if ((interrupted != 0)); then
+        trap '' HUP INT TERM
+        if handles_signal "$pid" 0x02; then
+            kill -INT "$pid" 2>/dev/null || true
+        else
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+        wait "$pid"
+        result=$?
+    fi
     flock "$lock" || return
     if [[ -r $runtime/recorder.pid ]] && read -r recorded_pid _ < "$runtime/recorder.pid" &&
        [[ $recorded_pid == "$pid" ]]; then
@@ -141,7 +187,10 @@ record() (
     else
         notice 'Recording saved' "$file"
     fi
-)
+    status=$?
+    if ((interrupted != 0)); then return "$interrupted"; fi
+    return "$status"
+}
 
 case ${1:-} in
     screenshot|screenshot-save) screenshot "$1";;
