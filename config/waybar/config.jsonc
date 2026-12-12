@@ -1,0 +1,74 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 30,
+  "spacing": 0,
+  "on-sigusr1": "toggle",
+  "on-sigusr2": "reload",
+  "modules-left": ["custom/apps", "hyprland/workspaces"],
+  "modules-center": ["clock"],
+  "modules-right": ["tray", "network", "bluetooth", "pulseaudio", "backlight", "power-profiles-daemon", "battery", "custom/settings"],
+  "custom/apps": {
+    "format": "",
+    "tooltip-format": "Applications (Super+A)",
+    "on-click": "\"$GRAPHITE_DESKTOP\" launcher"
+  },
+  "hyprland/workspaces": {"format": "{name}", "on-click": "activate"},
+  "clock": {"format": "{:%a %d %b  ·  %H:%M}", "tooltip-format": "{calendar}"},
+  "tray": {"icon-size": 16, "spacing": 8},
+  "network": {
+    "format-wifi": "{icon}",
+    "format-icons": ["󰤯", "󰤟", "󰤢", "󰤥", "󰤨"],
+    "format-ethernet": "󰈀",
+    "format-disconnected": "󰖪",
+    "format-disabled": "󰖪",
+    "on-click": "\"$GRAPHITE_DESKTOP\" network",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)",
+    "tooltip-format-disconnected": "Network disconnected",
+    "tooltip-format-disabled": "Network disabled"
+  },
+  "bluetooth": {
+    "format": "",
+    "format-connected": "󰂱",
+    "format-disabled": "󰂲",
+    "format-off": "󰂲",
+    "format-no-controller": "󰂲",
+    "on-click": "\"$GRAPHITE_DESKTOP\" bluetooth",
+    "tooltip-format": "Bluetooth: {status}",
+    "tooltip-format-connected": "Bluetooth: {num_connections} connected"
+  },
+  "pulseaudio": {
+    "format": "{icon} {volume}%",
+    "format-muted": "󰝟",
+    "format-icons": {"default": ["", "", ""]},
+    "max-volume": 150,
+    "on-click": "\"$GRAPHITE_DESKTOP\" mixer",
+    "on-click-right": "\"$GRAPHITE_DESKTOP\" mute",
+    "on-scroll-up": "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+",
+    "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+  },
+  "backlight": {
+    "format": "󰃠 {percent}%",
+    "on-click": "\"$GRAPHITE_DESKTOP\" brightness",
+    "on-scroll-up": "\"$GRAPHITE_DESKTOP\" brightness-up",
+    "on-scroll-down": "\"$GRAPHITE_DESKTOP\" brightness-down"
+  },
+  "power-profiles-daemon": {
+    "format": "{icon}",
+    "format-icons": {"default": "", "performance": "", "balanced": "", "power-saver": ""},
+    "tooltip-format": "Power profile: {profile}",
+    "on-click": "\"$GRAPHITE_DESKTOP\" power"
+  },
+  "battery": {
+    "format": "{icon} {capacity}%",
+    "format-charging": " {capacity}%",
+    "format-plugged": " {capacity}%",
+    "states": {"warning": 20, "critical": 10},
+    "format-icons": ["", "", "", "", ""]
+  },
+  "custom/settings": {
+    "format": "",
+    "tooltip-format": "Quick settings (Super+G)",
+    "on-click": "\"$GRAPHITE_DESKTOP\" settings"
+  }
+}

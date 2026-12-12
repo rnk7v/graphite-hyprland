@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: CC0-1.0
+font=JetBrainsMono Nerd Font 11
+background-color=#141414ff
+text-color=#eeeeeeff
+border-color=#555555ff
+border-size=1
+border-radius=0
+width=300
+padding=8
+margin=6
+icons=0
+max-visible=4
+anchor=top-right
+default-timeout=5000
+ignore-timeout=1
+
+[urgency=critical]
+border-color=#e09090ff
+default-timeout=10000
+
+[mode=do-not-disturb]
+invisible=1
+
+[mode=do-not-disturb urgency=critical]
+invisible=0

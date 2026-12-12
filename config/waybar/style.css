@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: CC0-1.0 */
+* {
+    border: 0;
+    border-radius: 0;
+    min-height: 0;
+    font: 12px "JetBrainsMono Nerd Font", sans-serif;
+    transition: none;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+window#waybar {
+    background-color: #101010;
+    color: #dddddd;
+    border-bottom: 1px solid #292929;
+}
+
+#workspaces button {
+    padding: 0 11px;
+    color: #888888;
+    background: transparent;
+}
+
+#workspaces button.active {
+    color: #ffffff;
+    background: #303030;
+}
+
+#workspaces button:hover { background: #252525; }
+
+#custom-apps, #clock, #tray, #network, #bluetooth,
+#pulseaudio, #backlight, #power-profiles-daemon, #battery {
+    padding: 0 9px;
+}
+
+#custom-settings { padding: 0 12px; }
+
+#network.disconnected, #network.disabled, #bluetooth.disabled,
+#bluetooth.off, #bluetooth.no-controller, #pulseaudio.muted {
+    color: #777777;
+}
+
+#battery.warning:not(.charging) { color: #d0b080; }
+#battery.critical { color: #ff7777; }
+
+tooltip {
+    background-color: #181818;
+    color: #eeeeee;
+    border: 1px solid #333333;
+}

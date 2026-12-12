@@ -1,0 +1,58 @@
+-- SPDX-License-Identifier: CC0-1.0
+local root = arg[1]
+package.path = root .. "/hypr/?.lua;" .. package.path
+
+local settings, keys, callbacks, start, environment = {}, {}, {}, nil, {}
+local submap = ""
+local function dispatchers(prefix)
+    return setmetatable({}, {
+        __index = function(_, key) return dispatchers(prefix .. key .. ".") end,
+        __call = function(_, args) return {action = prefix:sub(1, -2), args = args} end,
+    })
+end
+local command
+hl = setmetatable({
+    config = function(options)
+        for name, group in pairs(options) do settings[name] = group end
+    end,
+    env = function(name, value) environment[name] = value end,
+    bind = function(key, handler, flags)
+        local name = submap .. key
+        assert(not keys[name], "duplicate binding: " .. name)
+        keys[name] = {handler = handler, flags = flags or {}}
+    end,
+    define_submap = function(name, fn) submap = name fn() submap = "" end,
+    on = function(event, callback) if event == "hyprland.start" then start = callback end end,
+    exec_cmd = function(line) command = line end,
+    dispatch = function(result) callbacks[#callbacks + 1] = result end,
+    get_active_workspace = function() return {id = 29} end,
+    dsp = dispatchers(""),
+}, {__index = function() return function() end end})
+dofile(root .. "/hypr/hyprland.lua")
+
+assert(settings.animations.enabled == false)
+assert(settings.decoration.blur.enabled == false)
+assert(settings.decoration.shadow.enabled == false)
+assert(settings.decoration.rounding == 0)
+assert(settings.general.gaps_in == 2)
+assert(settings.general.gaps_out == 0)
+assert(settings.general.border_size == 1)
+assert(settings.general.col.active_border == "rgba(888888ff)")
+assert(settings.general.col.inactive_border == "rgba(303030ff)")
+assert(environment.GRAPHITE_DESKTOP == root .. "/graphite/bin/desktop")
+assert(keys["SUPER + J"].handler.args:match("desktop' bar$"))
+assert(keys["SUPER + A"].handler.args:match("desktop' launcher$"))
+assert(keys["Print"].flags.locked)
+assert(keys["CTRL + Print"].flags.non_consuming)
+assert(keys["XF86AudioRaiseVolume"].flags.repeating)
+assert(keys["virtual-machineSUPER + ALT + F1"].flags.submap_universal)
+keys["SUPER + 0"].handler()
+keys["SUPER + ALT + 7"].handler()
+assert(callbacks[1].args.workspace == 30)
+assert(callbacks[2].args.workspace == 27 and callbacks[2].args.follow == false)
+local total = 0
+for _ in pairs(keys) do total = total + 1 end
+assert(total == 174, "expected 174 bindings, found " .. total)
+start()
+assert(command:match("desktop' start$"))
+print("Graphite appearance and " .. total .. " bindings verified.")

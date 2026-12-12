@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: CC0-1.0
+umask 077
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd) || exit
+desktop=$root/graphite/bin/desktop
+export GRAPHITE_DESKTOP=$desktop
+launcher=(fuzzel --config "$root/fuzzel/fuzzel.ini")
+state_home=${XDG_STATE_HOME:-}
+[[ $state_home == /* ]] || state_home=$HOME/.local/state
+data_home=${XDG_DATA_HOME:-}
+[[ $data_home == /* ]] || data_home=$HOME/.local/share
+# Used by desktop.
+# shellcheck disable=SC2034
+state=$state_home/graphite-desktop
+
+notice() { notify-send -a 'Graphite' "$@"; }
+fail() { printf 'Graphite: %s\n' "$*" >&2; notice "$*" || true; return 1; }
+available() { command -v "$1" >/dev/null; }
+choose() {
+    local prompt=$1
+    shift
+    printf '%s\n' "$@" | "${launcher[@]}" --dmenu --only-match --width 55 --prompt "$prompt: "
+}
+confirm() { [[ $(choose "$1" Cancel Confirm) == Confirm ]]; }
+
+session_runtime() {
+    if [[ ${XDG_RUNTIME_DIR:-} != /* || ! ${HYPRLAND_INSTANCE_SIGNATURE:-} =~ ^[a-zA-Z0-9_.-]+$ ]]; then
+        fail 'A Hyprland session with XDG_RUNTIME_DIR is required'
+        return
+    fi
+    runtime=$XDG_RUNTIME_DIR/graphite-$HYPRLAND_INSTANCE_SIGNATURE
+    mkdir -p -- "$runtime"
+}
+
+# Start time from /proc lets each session identify its own children after PID reuse.
+process_start() {
+    local stat
+    IFS= read -r stat 2>/dev/null < "/proc/$1/stat" || return 1
+    awk '$1 != "Z" && $1 != "X" {print $20}' <<< "${stat##*) }"
+}
+remember_process() {
+    local started
+    started=$(process_start "$2") && [[ -n $started ]] || return 1
+    printf '%s %s\n' "$2" "$started" > "$1"
+}
+saved_process() {
+    local pid started
+    [[ -r $1 ]] && read -r pid started < "$1" || return 1
+    [[ $pid =~ ^[0-9]+$ && -n $started && $started == "$(process_start "$pid")" ]] || return 1
+    printf '%s\n' "$pid"
+}
+
+user_dir() {
+    local path
+    path=$(xdg-user-dir "$1") || path=
+    [[ $path == /* && $path != "$HOME" ]] || path=$HOME/$2
+    printf '%s\n' "$path"
+}

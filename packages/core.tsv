@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: CC0-1.0
+# Arch package        Runtime commands or purpose
+bash                  bash
+coreutils             date dirname env mkdir mktemp mv printenv rm shuf sleep sort timeout touch cut
+dbus                  dbus-update-activation-environment
+findutils             find
+gawk                  awk
+grep                  grep
+sed                   sed
+systemd               loginctl systemctl systemd-inhibit
+util-linux            flock
+procps-ng             top
+python                python3
+hyprland              start-hyprland Hyprland hyprctl
+hypridle              hypridle
+hyprlock              hyprlock
+hyprpolkitagent       /usr/lib/hyprpolkitagent/hyprpolkitagent
+xdg-desktop-portal-hyprland  Wayland screen sharing portal
+xdg-desktop-portal-gtk       File chooser portal
+xdg-utils             xdg-open
+xdg-user-dirs         xdg-user-dir
+waybar                waybar
+fuzzel                fuzzel
+mako                  mako makoctl
+kitty                 kitty
+zsh                   zsh
+less                  less
+ttf-jetbrains-mono-nerd  Desktop and terminal font
+noto-fonts-emoji      Emoji glyphs
+unicode-emoji         /usr/share/unicode/emoji/emoji-test.txt
+libnotify             notify-send
+awww                  awww awww-daemon
+zenity                zenity
+wl-clipboard          wl-copy wl-paste
+cliphist              cliphist
+grim                  grim
+slurp                 slurp
+hyprpicker            hyprpicker
+wf-recorder           wf-recorder
+tesseract             tesseract
+tesseract-data-eng    English OCR data
+jq                    jq
+pipewire-audio        PipeWire audio support
+pipewire-pulse        PulseAudio compatibility for Waybar and recording
+wireplumber           wpctl
+libpulse              pactl
+pavucontrol           pavucontrol
+playerctl             playerctl

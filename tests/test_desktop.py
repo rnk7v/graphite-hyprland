@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: CC0-1.0
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+import unittest
+
+import manage
+
+
+# Run desktop entry points with fake GUI, capture, and power commands.
+COMMANDS = r'''
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+root = Path(os.environ["TEST_ROOT"])
+with (root / "calls").open("a") as calls:
+    print(json.dumps([name, *args]), file=calls)
+
+if name == "hyprctl":
+    print('{"monitor": "External Output"}')
+elif name == "xdg-user-dir":
+    print(root / ("Output " + args[0]))
+elif name == "slurp":
+    if os.environ.get("CANCEL_REGION"):
+        sys.exit(1)
+    print("15,30 200x150")
+elif name == "grim":
+    if args[-1] == "-":
+        sys.stdout.buffer.write(b"captured image")
+    else:
+        Path(args[-1]).write_bytes(b"captured image")
+elif name == "wl-copy":
+    (root / "clipboard").write_bytes(sys.stdin.buffer.read())
+elif name == "tesseract":
+    print("Captured text")
+elif name == "trans":
+    (root / "sent").write_bytes(sys.stdin.buffer.read())
+    print("Translated text")
+elif name == "fuzzel":
+    choices = sys.stdin.read().splitlines()
+    wanted = os.environ.get("CHOOSE", "")
+    print(wanted if wanted in choices else choices[0])
+elif name == "zenity":
+    print(root / "wallpaper 'local'.png")
+elif name == "hyprpicker":
+    signal.pause()
+elif name == "wf-recorder":
+    def finish(_signal, _frame):
+        Path(args[args.index("-f") + 1]).write_bytes(b"recorded video")
+        sys.exit(0)
+    signal.signal(signal.SIGINT, finish)
+    (root / "recording-ready").touch()
+    signal.pause()
+'''
+
+
+class DesktopTests(unittest.TestCase):
+    def setUp(self):
+        scratch = manage.REPO / ".test"
+        scratch.mkdir(exist_ok=True)
+        temp = tempfile.TemporaryDirectory(prefix="Desktop ' ", dir=scratch)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        commands = self.root / "bin"
+        commands.mkdir()
+        runner = commands / "mock"
+        runner.write_text("#!/usr/bin/env python3\n" + COMMANDS)
+        runner.chmod(0o755)
+        for command in ("hyprctl", "xdg-user-dir", "slurp", "grim", "wl-copy", "tesseract",
+                        "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send", "wf-recorder", "systemctl"):
+            (commands / command).symlink_to(runner)
+        self.env = {
+            "HOME": str(self.root),
+            "PATH": f"{commands}:/usr/bin",
+            "TEST_ROOT": str(self.root),
+            "XDG_RUNTIME_DIR": str(self.root),
+            "XDG_STATE_HOME": str(self.root / "state"),
+            "HYPRLAND_INSTANCE_SIGNATURE": "test-instance",
+        }
+        self.desktop = manage.REPO / "config/graphite/bin/desktop"
+
+    def run_action(self, action, **env):
+        subprocess.run([self.desktop, action], env={**self.env, **env}, check=True, timeout=8)
+
+    def calls(self):
+        return [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
+
+    def test_screenshot_copies_and_saves_to_xdg_path(self):
+        self.run_action("screenshot-save")
+        screenshot, = (self.root / "Output PICTURES/Screenshots").glob("*.png")
+        self.assertEqual(screenshot.read_bytes(), b"captured image")
+        self.assertEqual((self.root / "clipboard").read_bytes(), b"captured image")
+        grim, = [call for call in self.calls() if call[0] == "grim"]
+        self.assertEqual(grim[1:3], ["-o", "External Output"])
+
+    def test_frozen_region_copies_capture_and_cleans_up(self):
+        self.run_action("region", CANCEL_REGION="1")
+        self.assertFalse((self.root / "clipboard").exists())
+        self.run_action("region")
+        self.assertEqual((self.root / "clipboard").read_bytes(), b"captured image")
+        self.assertIn(["hyprpicker", "--render-inactive", "--no-zoom"], self.calls())
+        self.assertIn(["grim", "-g", "15,30 200x150", "-"], self.calls())
+
+    def test_ocr_cancel_and_confirmed_translation(self):
+        self.run_action("ocr", CANCEL_REGION="1")
+        self.assertFalse((self.root / "clipboard").exists())
+        self.run_action("ocr")
+        self.assertEqual((self.root / "clipboard").read_bytes(), b"Captured text")
+        self.run_action("translate", CHOOSE="Cancel")
+        self.assertFalse((self.root / "sent").exists())
+        self.run_action("translate", CHOOSE="Confirm")
+        self.assertEqual((self.root / "sent").read_bytes(), b"Captured text\n")
+        self.assertEqual((self.root / "clipboard").read_bytes(), b"Translated text")
+        self.assertFalse(list(self.root.glob("graphite-ocr.*")))
+
+    def test_shutdown_requires_confirmation(self):
+        self.run_action("poweroff", CHOOSE="Cancel")
+        self.assertNotIn(["systemctl", "poweroff"], self.calls())
+        self.run_action("poweroff", CHOOSE="Confirm")
+        self.assertIn(["systemctl", "poweroff"], self.calls())
+
+    def test_wallpaper_persists_and_can_be_cleared(self):
+        wallpaper = self.root / "wallpaper 'local'.png"
+        wallpaper.touch()
+        state = self.root / "state/graphite-desktop/wallpaper"
+        self.run_action("wallpaper")
+        self.assertEqual(state.read_text(), str(wallpaper) + "\n")
+        self.assertIn(["awww", "img", "--namespace", "graphite", "--transition-type",
+                       "none", "--resize", "crop", str(wallpaper)], self.calls())
+        self.run_action("clear-wallpaper")
+        self.assertFalse(state.exists())
+        self.assertIn(["awww", "kill", "--namespace", "graphite"], self.calls())
+
+    def test_recording_toggle_finalizes_same_process(self):
+        process = subprocess.Popen([self.desktop, "record-region"], env=self.env)
+        try:
+            for _ in range(100):
+                if (self.root / "recording-ready").exists() and list(self.root.glob("graphite-*/recorder.pid")):
+                    break
+                if process.poll() is not None:
+                    self.fail("Recorder exited before the stop action")
+                time.sleep(0.025)
+            else:
+                self.fail("Recorder did not become ready")
+            self.run_action("record-region")
+            self.assertEqual(process.wait(timeout=5), 0)
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+        recording, = (self.root / "Output VIDEOS/Recordings").glob("*.mp4")
+        self.assertEqual(recording.read_bytes(), b"recorded video")
+        self.assertFalse(list(self.root.glob("graphite-*/recorder.pid")))

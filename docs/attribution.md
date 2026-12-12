@@ -1,0 +1,14 @@
+# Attribution and licenses
+
+Graphite is derived in part from **end-4 and contributors' dots-hyprland (illogical-impulse)**. The upstream project publishes its dotfiles under GNU GPL version 3, with exceptions carrying their own notices. The files below retain their upstream attribution, identify the 2026 modifications, and use GPL-3.0-only. The [full GPL text](../licenses/GPL-3.0-only.txt) is included. [Upstream repository](https://github.com/end-4/dots-hyprland), [upstream license](https://github.com/end-4/dots-hyprland/blob/main/LICENSE), [upstream third-party license policy](https://github.com/end-4/dots-hyprland/tree/main/licenses)
+
+| Graphite file | Upstream material and changes |
+| --- | --- |
+| `config/hypr/graphite/bindings.lua` | Window, workspace, zoom, and VM submap bindings, with a guarded workspace-group calculation. [Bindings source](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/hypr/hyprland/keybinds.lua), [workspace helper](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/hypr/hyprland/lib/init.lua) |
+| `config/hypr/hyprland.lua` | Monitor defaults, input behavior, gesture mapping, and selected window rules. Consolidated appearance and standalone startup. [General settings](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/hypr/hyprland/general.lua), [window rules](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/hypr/hyprland/rules.lua) |
+| `config/fuzzel/fuzzel.ini` | Fuzzel defaults adapted to one graphite config with local colors and dimensions. [Fuzzel source](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/fuzzel/fuzzel.ini) |
+| `config/kitty/kitty.conf` | Terminal controls with a self-contained palette and Kitty's built-in scrollback search. [Kitty source](https://github.com/end-4/dots-hyprland/blob/main/dots/.config/kitty/kitty.conf) |
+
+Desktop and capture helpers, the installer, tests, manifests, and prose were written for Graphite. The standalone Waybar files, Mako, Hypridle, Hyprlock and Zsh configurations, and the desktop-action bindings reproduce settings or behavior from the reference session. These new files and the publication metadata are available under [CC0 1.0](../licenses/CC0-1.0.txt). The Waybar JSON file is covered by this notice because it is kept valid as strict JSON.
+
+The package manager supplies programs, fonts, and Unicode data under their own licenses. Graphite ships a solid color, with no wallpaper, cursor artwork, fonts, emoji data, generated theme files, or bundled binaries. The reference wallpaper and legacy scripts were excluded. The exact historical upstream checkout for the local reference is unavailable. The retained upstream Lua and app configuration were checked against their published sources and the reference graph. The locally installed configuration identifies no revision that links the reference edits to a historical checkout.

@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: CC0-1.0
+set -uo pipefail
+# shellcheck source=config/graphite/bin/session-lib
+source "$(dirname -- "${BASH_SOURCE[0]}")/session-lib"
+
+output() { hyprctl -j activeworkspace | jq -er '.monitor | strings | select(length > 0)'; }
+
+region() {
+    local geometry
+    geometry=$(slurp) && [[ -n $geometry ]] || return 2
+    grim -g "$geometry" "$1"
+}
+
+freeze_region() (
+    local picker started geometry
+    session_runtime || return
+    exec {lock}>"$runtime/freeze.lock" || return
+    flock -n "$lock" || return 0
+    hyprpicker --render-inactive --no-zoom > "$runtime/freeze.log" 2>&1 {lock}>&- &
+    picker=$!
+    started=$(process_start "$picker")
+    trap 'if [[ -n $started && $started == "$(process_start "$picker")" ]]; then
+        kill "$picker" 2>/dev/null || true
+        wait "$picker" 2>/dev/null || true
+    fi' EXIT
+    sleep 0.2
+    if [[ -z $started || $started != "$(process_start "$picker")" ]]; then
+        fail "Could not freeze the screen. See $runtime/freeze.log"
+        return
+    fi
+    geometry=$(slurp) && [[ -n $geometry ]] || return 0
+    grim -g "$geometry" - | wl-copy --type image/png
+)
+
+screenshot() {
+    local monitor directory file
+    monitor=$(output) || { fail 'No active monitor'; return; }
+    if [[ $1 == screenshot ]]; then
+        grim -o "$monitor" - | wl-copy --type image/png
+        return
+    fi
+
+    directory=$(user_dir PICTURES Pictures)/Screenshots
+    mkdir -p -- "$directory" || return
+    file=$(mktemp -- "$directory/Screenshot-$(date +%Y%m%d-%H%M%S).XXXXXX.png") || return
+    if ! grim -o "$monitor" "$file"; then
+        rm -f -- "$file"
+        fail 'Screenshot failed'
+        return
+    fi
+    wl-copy --type image/png < "$file" && notice 'Screenshot saved' "$file"
+}
+
+ocr() (
+    local file text translated
+    file=$(mktemp -- "${XDG_RUNTIME_DIR:-/tmp}/graphite-ocr.XXXXXX.png") || return
+    trap 'rm -f -- "$file"' EXIT
+    region "$file" || { [[ $? == 2 ]] || fail 'Region capture failed'; return; }
+    text=$(tesseract "$file" stdout -l "${GRAPHITE_OCR_LANG:-eng}" 2>/dev/null) ||
+        { fail 'OCR failed. Check the installed Tesseract language data.'; return; }
+    [[ -n $text ]] || { notice 'No text found'; return; }
+    if [[ $1 == translate ]]; then
+        confirm 'Send captured text to online translation?' || return 0
+        translated=$(printf '%s\n' "$text" | timeout 20s trans -b :en) || { fail 'Translation failed'; return; }
+        printf '%s' "$translated" | wl-copy && notice 'Translation copied'
+    else
+        printf '%s' "$text" | wl-copy && notice 'OCR copied'
+    fi
+)
+
+lens() {
+    local directory file status
+    directory=$(user_dir PICTURES Pictures)/Screenshots
+    mkdir -p -- "$directory" || return
+    file=$(mktemp -- "$directory/Lens-$(date +%Y%m%d-%H%M%S).XXXXXX.png") || return
+    region "$file" || {
+        status=$?
+        rm -f -- "$file"
+        [[ $status == 2 ]] || fail 'Region capture failed'
+        return
+    }
+    wl-copy --type image/png < "$file" || return
+    notice 'Capture saved. Upload manually in Lens.' "$file"
+    xdg-open 'https://lens.google.com/'
+}
+
+record() (
+    local mode=$1 pid file directory monitor geometry sink result
+    local -a args=()
+    session_runtime || return
+    exec {lock}>"$runtime/recorder.lock" || return
+    flock -n "$lock" || return 0
+    if pid=$(saved_process "$runtime/recorder.pid"); then
+        kill -INT "$pid" && notice 'Stopping recording'
+        return
+    fi
+
+    if [[ $mode == record-region ]]; then
+        geometry=$(slurp) && [[ -n $geometry ]] || return 0
+        args=(-g "$geometry")
+    else
+        monitor=$(output) || { fail 'No active monitor'; return; }
+        args=(-o "$monitor")
+    fi
+    if [[ $mode == record-audio ]]; then
+        sink=$(pactl get-default-sink) && [[ -n $sink ]] || { fail 'No audio sink available'; return; }
+        args+=(--audio="$sink.monitor")
+    fi
+    directory=$(user_dir VIDEOS Videos)/Recordings
+    mkdir -p -- "$directory" || return
+    file=$(mktemp -- "$directory/Recording-$(date +%Y%m%d-%H%M%S).XXXXXX.mp4") || return
+    wf-recorder --overwrite -f "$file" "${args[@]}" > "$runtime/recorder.log" 2>&1 {lock}>&- &
+    pid=$!
+    if remember_process "$runtime/recorder.pid" "$pid"; then
+        notice 'Recording started. Use a recording shortcut to stop.'
+    fi
+    flock -u "$lock"
+    wait "$pid"
+    result=$?
+    flock "$lock" || return
+    if [[ -r $runtime/recorder.pid ]] && read -r recorded_pid _ < "$runtime/recorder.pid" &&
+       [[ $recorded_pid == "$pid" ]]; then
+        rm -f -- "$runtime/recorder.pid"
+    fi
+    if [[ ! -s $file ]]; then
+        rm -f -- "$file"
+        fail "Recording produced no file. See $runtime/recorder.log"
+    elif ((result != 0)); then
+        fail "Recorder exited with status $result. See $runtime/recorder.log"
+    else
+        notice 'Recording saved' "$file"
+    fi
+)
+
+case ${1:-} in
+    screenshot|screenshot-save) screenshot "$1";;
+    region) freeze_region;;
+    ocr) ocr "$1";;
+    translate)
+        available trans || { fail 'Install the translate package group first'; exit 1; }
+        ocr "$1";;
+    lens) lens;;
+    record-region|record-screen|record-audio) record "$1";;
+    *) printf 'Unknown capture action\n' >&2; exit 2;;
+esac

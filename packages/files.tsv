@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: CC0-1.0
+# Mode    Path relative to XDG_CONFIG_HOME
+0644      hypr/hyprland.lua
+0644      hypr/hypridle.conf
+0644      hypr/hyprlock.conf
+0644      hypr/graphite/bindings.lua
+0644      hypr/graphite/desktop.lua
+0644      waybar/config.jsonc
+0644      waybar/style.css
+0644      fuzzel/fuzzel.ini
+0644      mako/config
+0644      kitty/kitty.conf
+0644      graphite/zsh/.zshrc
+0644      graphite/bin/session-lib
+0755      graphite/bin/capture
+0755      graphite/bin/desktop
