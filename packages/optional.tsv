@@ -16,3 +16,5 @@ apps                  mousepad                Graphical text and code editor
 apps                  imv                     Image viewer
 apps                  noto-fonts              Supplemental font coverage
 uwsm                  uwsm                    Optional systemd session management
+visualizers           cava                    Optional audio visualizer
+visualizers           cmatrix                 Optional Matrix animation
