@@ -30,6 +30,7 @@ for file in install.sh uninstall.sh config/graphite/bin/{capture,desktop,session
 done
 shellcheck -x -s bash install.sh uninstall.sh config/graphite/bin/{capture,desktop,session-lib}
 zsh -n config/graphite/zsh/.zshrc
+grep -Fxq "bindkey '\\e[27;5;13~' accept-line" config/graphite/zsh/.zshrc
 python3 - <<'PYTHON'
 from pathlib import Path
 
@@ -86,7 +87,7 @@ assert "border-radius=0" in mako and "border-size=1" in mako
 PYTHON
 foot --config "$XDG_CONFIG_HOME/foot/foot.ini" --check-config
 grep -Fxq 'alpha=1.0' "$XDG_CONFIG_HOME/foot/foot.ini"
-grep -Fxq 'pipe-scrollback=[wl-copy] Control+Shift+Alt+c' "$XDG_CONFIG_HOME/foot/foot.ini"
+grep -Fxq 'pipe-scrollback=[wl-copy] Control+a Control+Shift+Alt+c' "$XDG_CONFIG_HOME/foot/foot.ini"
 Hyprland --verify-config -c "$XDG_CONFIG_HOME/hypr/hyprland.lua"
 ./uninstall.sh
 printf '%s\n' 'Static and isolated checks passed.'
