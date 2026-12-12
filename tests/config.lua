@@ -2,7 +2,7 @@
 local root = arg[1]
 package.path = root .. "/hypr/?.lua;" .. package.path
 
-local settings, keys, callbacks, start, environment = {}, {}, {}, nil, {}
+local settings, keys, callbacks, events, environment = {}, {}, {}, {}, {}
 local submap = ""
 local monitor, rules, workspaces = nil, {}, {}
 local function dispatchers(prefix)
@@ -26,7 +26,8 @@ hl = setmetatable({
         keys[name] = {handler = handler, flags = flags or {}}
     end,
     define_submap = function(name, fn) submap = name fn() submap = "" end,
-    on = function(event, callback) if event == "hyprland.start" then start = callback end end,
+    on = function(event, callback) events[event] = callback end,
+    is_key_down = function(key) return key == "j" or key == 133 end,
     exec_cmd = function(line) command = line end,
     dispatch = function(result) callbacks[#callbacks + 1] = result end,
     get_active_workspace = function() return {id = 29} end,
@@ -57,7 +58,9 @@ for name, rule in pairs(rules) do
     assert(not rule.opacity, "unexpected compositor opacity in " .. name)
 end
 assert(environment.GRAPHITE_DESKTOP == root .. "/graphite/bin/desktop")
-assert(keys["SUPER + J"].handler.args:match("desktop' bar$"))
+assert(environment.XCURSOR_THEME == "Bibata-Modern-Classic" and environment.XCURSOR_SIZE == "20")
+assert(type(keys["SUPER + J"].handler) == "function")
+assert(type(keys["SUPER + SHIFT + J"].handler) == "function")
 assert(keys["SUPER + A"].handler.args:match("desktop' launcher$"))
 assert(keys["Print"].flags.locked)
 assert(keys["CTRL + Print"].flags.non_consuming)
@@ -69,7 +72,35 @@ assert(callbacks[1].args.workspace == 30)
 assert(callbacks[2].args.workspace == 27 and callbacks[2].args.follow == false)
 local total = 0
 for _ in pairs(keys) do total = total + 1 end
-assert(total == 174, "expected 174 bindings, found " .. total)
-start()
+assert(total == 175, "expected 175 bindings, found " .. total)
+events["hyprland.start"]()
 assert(command:match("desktop' start$"))
+local keyboard = events["input.keyboard.key"]
+local revision = 0
+local function bar_request(visibility)
+    local sequence, state = command:match("desktop' bar%-request (%d+) (%a+)$")
+    assert(state == visibility and tonumber(sequence) > revision, tostring(command))
+    revision = tonumber(sequence)
+end
+keyboard(133, 0, 1)
+keyboard(134, 0, 1)
+keys["SUPER + J"].handler()
+bar_request("show")
+keyboard(134, 0, 1)
+keyboard(133, 0, 0)
+assert(tonumber(command:match("(%d+) show$")) == revision)
+keyboard(134, 0, 0)
+bar_request("hide")
+keys["SUPER + J"].handler()
+bar_request("show")
+keyboard(44, 0, 0)
+bar_request("hide")
+keys["SUPER + SHIFT + J"].handler()
+bar_request("show")
+keys["SUPER + J"].handler()
+bar_request("show")
+keyboard(44, 0, 0)
+bar_request("show")
+events["config.reloaded"]()
+bar_request("hide")
 print("Graphite appearance and " .. total .. " bindings verified.")

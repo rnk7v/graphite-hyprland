@@ -38,7 +38,8 @@ The number row, raw number-row keycodes, and keypad are available for workspace 
 | Shortcut | Action |
 | --- | --- |
 | Super+A | Fuzzel application launcher |
-| Super+J | Toggle the Waybar status bar |
+| Hold Super+J | Peek at Waybar until J or the last held Super key is released |
+| Super+Shift+J | Pin or unpin Waybar |
 | Super+G or Super+Alt+A | Quick settings |
 | Super+N | Notification history, dismissal, and Do Not Disturb |
 | Super+M / Ctrl+Super+V | Media menu / audio mixer |
@@ -49,14 +50,14 @@ The number row, raw number-row keycodes, and keypad are available for workspace 
 | Ctrl+Super+Shift+Alt+Delete | Confirm shutdown |
 | Ctrl+Super+R / Ctrl+Super+Alt+R | Reload desktop widgets / reload Hyprland |
 | Ctrl+Super+Alt+/ | Open your local Lua override file |
-| Super+Enter, Super+T, or Ctrl+Alt+T | Kitty terminal |
+| Super+Enter, Super+T, or Ctrl+Alt+T | Foot terminal |
 | Super+Z | Open or close the drop-down terminal |
 | Super+E / Super+W | File manager / browser |
 | Super+C / Super+X | Code editor / text editor |
-| Ctrl+Shift+Escape | Processes in Kitty |
+| Ctrl+Shift+Escape | Processes in Foot |
 | Ctrl+Super+Shift+Alt+W | Office suite, if installed |
 
-The `apps` package group provides Thunar, Firefox, Mousepad, and Nano. Bindings for other applications use an installed command if available and can be customized locally.
+Foot and Thunar are core packages. The `apps` group adds Firefox, Micro, Mousepad, imv, and supplemental fonts. Bindings for other applications use an installed command if available and can be customized locally.
 
 ## Capture, clipboard, and wallpaper
 
@@ -91,10 +92,10 @@ The `apps` package group provides Thunar, Firefox, Mousepad, and Nano. Bindings 
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+A | Copy the entire available terminal scrollback |
-| Ctrl+C | Copy selection or interrupt |
-| Ctrl+V | Paste from clipboard |
-| Ctrl+F | Search terminal scrollback |
+| Ctrl+Shift+Alt+C | Copy the available terminal scrollback to the clipboard |
+| Ctrl+Shift+C | Copy the current selection |
+| Ctrl+C | Interrupt the foreground command |
+| Ctrl+V or Ctrl+Shift+V | Paste from the clipboard |
+| Ctrl+F or Ctrl+Shift+R | Search terminal scrollback |
 
-Ctrl+A replaces the traditional beginning-of-line shortcut.
-Review copied output before sharing it, as it may contain sensitive information.
+Ctrl+A moves to the beginning of the line in the default shell. Clipboard history stores up to 750 text and image entries, subject to cliphist's per-entry size limit.

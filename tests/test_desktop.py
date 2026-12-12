@@ -14,6 +14,7 @@ import manage
 
 # Run desktop entry points with fake GUI, capture, and power commands.
 COMMANDS = r'''
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,8 @@ with (root / "calls").open("a") as calls:
 if name == "hyprctl":
     if args == ["-j", "locked"]:
         print(json.dumps({"locked": (root / "locked").exists()}))
+    elif args == ["dispatch", "hl.dsp.exit()"]:
+        print("rejected" if os.environ.get("REJECT_LOGOUT") else "ok")
     else:
         print('{"monitor": "External Output"}')
 elif name == "hyprlock":
@@ -82,7 +85,7 @@ elif name == "fuzzel":
         sys.exit(0)
     choices = sys.stdin.read().splitlines()
     wanted = os.environ.get("CHOOSE", "")
-    if "Disconnect Wi-Fi? " in args:
+    if "Disconnect Wi-Fi? " in args or "Log out?: " in args:
         wanted = os.environ.get("CHOOSE_CONFIRM", "Cancel")
     (root / "menu").write_text("\n".join(choices))
     if "--index" in args:
@@ -119,6 +122,14 @@ elif name == "wf-recorder":
     signal.signal(signal.SIGINT, finish)
     (root / "recording-ready").touch()
     signal.pause()
+elif name == "waybar":
+    ctypes.CDLL(None).prctl(15, b"waybar", 0, 0, 0)
+    def visibility(signum, _frame):
+        (root / "bar-visibility").write_text("show" if signum == signal.SIGUSR1 else "hide")
+    signal.signal(signal.SIGUSR1, visibility)
+    signal.signal(signal.SIGUSR2, visibility)
+    while True:
+        signal.pause()
 '''
 
 
@@ -136,7 +147,7 @@ class DesktopTests(unittest.TestCase):
         runner.chmod(0o755)
         for command in ("hyprctl", "xdg-user-dir", "slurp", "grim", "wl-copy", "tesseract",
                         "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send",
-                        "wf-recorder", "systemctl", "hyprlock", "pactl", "nmcli", "kitty",
+                        "wf-recorder", "systemctl", "hyprlock", "pactl", "nmcli", "foot", "thunar", "waybar",
                         "dbus-update-activation-environment", "hyprpolkitagent", "mako",
                         "hypridle", "wl-paste", "cliphist"):
             (commands / command).symlink_to(runner)
@@ -160,10 +171,78 @@ class DesktopTests(unittest.TestCase):
         self.run_action("start", WAYLAND_DISPLAY="wayland-test")
         self.run_action("start", WAYLAND_DISPLAY="wayland-test")
         calls = [call for call in self.calls()
-                 if call[0] in ("dbus-update-activation-environment", "systemctl", "hyprpolkitagent")]
+                 if call[0] in ("dbus-update-activation-environment", "systemctl", "hyprpolkitagent", "mako")]
         environment, agent = calls
         self.assertEqual(environment[:3], ["dbus-update-activation-environment", "--systemd", "WAYLAND_DISPLAY"])
-        self.assertEqual(agent, ["systemctl", "--user", "start", "hyprpolkitagent.service"])
+        self.assertEqual(agent, ["systemctl", "--user", "start", "graphite-session.target"])
+        deadline = time.monotonic() + 3
+        while not (self.root / "bar-visibility").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        pidfile = self.root / "graphite-test-instance/bar.pid"
+        if pidfile.exists():
+            os.kill(int(pidfile.read_text().split()[0]), signal.SIGTERM)
+
+    def test_rejected_native_logout_restarts_managed_auth_agent(self):
+        result = subprocess.run([self.desktop, "session"], timeout=5, capture_output=True,
+                                env={**self.env, "CHOOSE": "Log out", "REJECT_LOGOUT": "1",
+                                     "CHOOSE_CONFIRM": "Confirm"})
+        self.assertEqual(result.returncode, 1)
+        calls = self.calls()
+        stop = calls.index(["systemctl", "--user", "stop", "hyprpolkitagent.service"])
+        logout = calls.index(["hyprctl", "dispatch", "hl.dsp.exit()"])
+        start = calls.index(["systemctl", "--user", "--no-block", "start", "hyprpolkitagent.service"])
+        self.assertLess(stop, logout)
+        self.assertLess(logout, start)
+
+    def test_waybar_reorders_requests_and_recovers_without_signaling_other_processes(self):
+        runtime = self.root / "graphite-test-instance"
+        runtime.mkdir(mode=0o700)
+        pidfile = runtime / "bar.pid"
+        actual_start = Path(f"/proc/{os.getpid()}/stat").read_text().rsplit(") ", 1)[1].split()[19]
+        pidfile.write_text(f"{os.getpid()} {actual_start}\n")
+        visibility = self.root / "bar-visibility"
+        children = set()
+
+        def request(number, state):
+            subprocess.run([self.desktop, "bar-request", str(number), state], check=True,
+                           env=self.env, timeout=6)
+            pid = int(pidfile.read_text().split()[0])
+            if pid != os.getpid():
+                children.add(pid)
+            return pid
+
+        def visible_as(expected):
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                if visibility.exists() and visibility.read_text() == expected:
+                    return
+                time.sleep(0.01)
+            self.fail(f"Waybar did not switch to {expected}")
+
+        try:
+            first = request(2, "hide")
+            self.assertNotEqual(first, os.getpid())
+            visible_as("hide")
+            self.assertEqual(request(1, "show"), first)
+            self.assertEqual((runtime / "bar.request").read_text(), "2 hide\n")
+            self.assertEqual(request(3, "show"), first)
+            visible_as("show")
+            os.kill(first, signal.SIGTERM)
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                proc = Path(f"/proc/{first}/stat")
+                try:
+                    if proc.read_text().rsplit(") ", 1)[1].startswith("Z "):
+                        break
+                except FileNotFoundError:
+                    break
+                time.sleep(0.01)
+            self.assertNotEqual(request(4, "hide"), first)
+            visible_as("hide")
+        finally:
+            for child in children:
+                with suppress(ProcessLookupError):
+                    os.kill(child, signal.SIGTERM)
 
     def test_screenshot_copies_and_saves_to_xdg_path(self):
         self.run_action("screenshot-save")
@@ -333,12 +412,11 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("did not confirm the screen lock", result.stderr)
         self.assertNotIn(["systemctl", "suspend"], self.calls())
 
-    def test_terminal_uses_a_separate_opaque_instance_group(self):
+    def test_terminal_launches_foot_with_the_graphite_config(self):
         self.run_action("terminal")
-        kitty, = self.calls()
-        self.assertIn("graphite-opaque-test-instance", kitty)
-        self.assertIn("background_opacity=1", kitty)
-        self.assertIn("dynamic_background_opacity=no", kitty)
+        foot, = self.calls()
+        self.assertEqual(foot, ["foot", "--config", str(manage.REPO / "config/foot/foot.ini"),
+                                "--", str(self.desktop), "shell"])
 
     def test_panel_wifi_lists_cached_networks_and_selects_access_point_by_index(self):
         subprocess.run([self.desktop, "panel", "network"], env={**self.env, "CHOOSE": r"Cafe: North\hall  ·  55%"},

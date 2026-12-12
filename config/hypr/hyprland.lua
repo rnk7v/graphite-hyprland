@@ -3,6 +3,8 @@
 local home = assert(os.getenv("HOME"))
 local config = os.getenv("XDG_CONFIG_HOME") or ""
 if config:sub(1, 1) ~= "/" then config = home .. "/.config" end
+local data = os.getenv("XDG_DATA_HOME") or ""
+if data:sub(1, 1) ~= "/" then data = home .. "/.local/share" end
 local function quote(value)
     return "'" .. value:gsub("'", "'\\''") .. "'"
 end
@@ -13,8 +15,11 @@ end
 
 hl.env("GRAPHITE_DESKTOP", config .. "/graphite/bin/desktop")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
-hl.env("XCURSOR_SIZE", "24")
-hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
+hl.env("XCURSOR_SIZE", "20")
+hl.env("HYPRCURSOR_SIZE", "20")
+hl.env("XCURSOR_PATH", data .. "/icons:" ..
+    (os.getenv("XCURSOR_PATH") or home .. "/.icons:/usr/local/share/icons:/usr/share/icons:/usr/share/pixmaps"))
 
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 hl.config({
@@ -56,9 +61,9 @@ hl.config({
 })
 
 -- Leave the compositor at full opacity before and after application IDs arrive.
--- Kitty top-level surfaces are always opaque, including during cell color changes.
+-- Keep Foot surfaces opaque, including during cell color changes.
 hl.window_rule({ name = "graphite-terminal-surface", match = {
-    initial_class = "^(kitty|graphite-dropterm|graphite-network)$",
+    initial_class = "^(foot|graphite-dropterm|graphite-network)$",
 }, force_rgbx = true })
 hl.window_rule({ name = "graphite-network-dialog", match = {
     initial_class = "^graphite-network$",

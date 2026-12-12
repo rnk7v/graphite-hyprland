@@ -3,6 +3,8 @@ unset ZDOTDIR
 
 bindkey -e
 setopt NO_BEEP AUTO_CD INTERACTIVE_COMMENTS COMPLETE_IN_WORD NO_BANG_HIST
+typeset -U path
+path=("$HOME/.local/bin" $path)
 setopt SHARE_HISTORY HIST_IGNORE_ALL_DUPS HIST_FIND_NO_DUPS HIST_REDUCE_BLANKS HIST_VERIFY
 HISTSIZE=50000
 SAVEHIST=50000
@@ -25,16 +27,25 @@ bindkey '^[OF' end-of-line
 bindkey '^[[3~' delete-char
 bindkey '^[[1;5D' backward-word
 bindkey '^[[1;5C' forward-word
+bindkey '^[^[[D' backward-word
+bindkey '^[^[[C' forward-word
 bindkey '^H' backward-kill-word
+
+alias ll='ls -lah'
+alias la='ls -A'
+alias l='ls -lh'
+alias ..='cd ..'
+mkcd() { mkdir -p -- "$1" && cd -- "$1" }
 
 graphite_prompt() {
     local previous=$? branch
-    PROMPT='%F{14}%~%f'
-    if (( $+commands[git] )) && branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); then
-        PROMPT+="  %F{13} ${branch//\%/%%}%f"
+    PROMPT='%F{7}%~%f'
+    if (( $+commands[git] )); then
+        branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) ||
+            branch=$(git rev-parse --short HEAD 2>/dev/null) || branch=
+        [[ -z $branch ]] || PROMPT+=" %F{8}(${branch//\%/%%})%f"
     fi
-    PROMPT+=$'\n'
-    (( previous == 0 )) || PROMPT+='%F{9}✗ %f'
-    PROMPT+='%F{13}❯ %f'
+    (( previous == 0 )) || PROMPT+=' %F{9}✗%f'
+    PROMPT+=' ❯ '
 }
 add-zsh-hook precmd graphite_prompt

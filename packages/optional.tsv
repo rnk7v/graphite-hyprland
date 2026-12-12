@@ -8,11 +8,11 @@ bluetooth             bluez                   Bluetooth service
 bluetooth             bluez-utils             bluetoothctl
 bluetooth             blueman                 blueman-manager
 keyboard              squeekboard             On-screen keyboard
+keyring               gnome-keyring           Secret Service and optional console PAM integration
 translate             translate-shell         trans, online translation after confirmation
-apps                  thunar                  File manager
 apps                  firefox                 Browser
-apps                  mousepad                Text and code editor
-apps                  nano                    Terminal editor
+apps                  micro                   Terminal editor
+apps                  mousepad                Graphical text and code editor
 apps                  imv                     Image viewer
 apps                  noto-fonts              Supplemental font coverage
 uwsm                  uwsm                    Optional systemd session management

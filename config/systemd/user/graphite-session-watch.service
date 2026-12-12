@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: CC0-1.0
+[Unit]
+Description=Track the lifetime of the Graphite Hyprland compositor
+PartOf=graphite-session.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/env ${GRAPHITE_DESKTOP} session-watch

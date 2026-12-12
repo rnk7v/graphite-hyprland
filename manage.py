@@ -147,23 +147,31 @@ def relative(name):
     return path
 
 
+def payload_path(name):
+    if name.startswith("@data/"):
+        return "data", relative(name.removeprefix("@data/"))
+    return "config", relative(name)
+
+
 class Deployment:
     def __init__(self):
         self.config = xdg("XDG_CONFIG_HOME", ".config")
+        self.data = xdg("XDG_DATA_HOME", ".local/share")
         key = hashlib.sha256(os.fsencode(self.config)).hexdigest()[:16]
         self.state = xdg("XDG_STATE_HOME", ".local/state") / "graphite-installer" / key
         self.current = self.state / "installed.json"
         self.pending = self.state / "pending.json"
 
     def destination(self, name):
-        path = self.config
-        parts = relative(name).parts
+        scope, leaf = payload_path(name)
+        path = self.data if scope == "data" else self.config
+        parts = leaf.parts
         for part in parts[:-1]:
             path /= part
             if path.is_symlink() or (path.exists() and not path.is_dir()):
                 raise ValueError(f"Expected a real directory: {path}")
         target = path / parts[-1]
-        if target.is_relative_to(REPO / "config") or target.is_relative_to(self.state):
+        if any(target.is_relative_to(root) for root in (REPO / "config", REPO / "data", self.state)):
             raise ValueError(f"Destination overlaps the project or its backups: {target}")
         return target
 
@@ -171,9 +179,14 @@ class Deployment:
         data = read_json(self.current)
         if data is None:
             return {"transaction": None, "files": {}}
-        if data.get("version") != 1 or data.get("config") != str(self.config):
+        if data.get("version") not in (1, 2) or data.get("config") != str(self.config):
             raise ValueError(f"Unexpected installation metadata: {self.current}")
+        self.check_data_root(data)
         return data
+
+    def check_data_root(self, metadata):
+        if "data" in metadata and metadata["data"] != str(self.data):
+            raise ValueError(f"Use the installation's XDG_DATA_HOME: {metadata['data']}")
 
     def backup_data(self, value):
         backup = self.state / relative(value["backup"])
@@ -243,6 +256,7 @@ class Deployment:
         journal = read_json(self.pending)
         if journal is None:
             return
+        self.check_data_root(journal)
         if self.installed()["transaction"] != journal["transaction"]:
             print("Rolling back unfinished configuration changes.", file=sys.stderr)
             conflicts = []
@@ -322,6 +336,8 @@ class Deployment:
             changes[name] = {"before": before, "after": after}
 
         journal = {"transaction": transaction, "changes": changes, "applied": []}
+        if any(name.startswith("@data/") for name in changes):
+            journal["data"] = str(self.data)
         write_json(self.pending, journal)
         try:
             for name, change in changes.items():
@@ -329,9 +345,12 @@ class Deployment:
                 journal["applied"].append(name)
                 write_json(self.pending, journal)
                 self.apply(path, change["before"], change["after"])
-            write_json(self.current, {
+            metadata = {
                 "version": 1, "transaction": transaction, "config": str(self.config), "files": files,
-            })
+            }
+            if any(name.startswith("@data/") for name in files):
+                metadata.update(version=2, data=str(self.data))
+            write_json(self.current, metadata)
         except (Exception, KeyboardInterrupt):
             self.recover()
             raise
@@ -349,7 +368,8 @@ def without_backup(value):
 def payload():
     files = {}
     for mode, name in rows("files.tsv"):
-        path = REPO / "config" / relative(name)
+        scope, leaf = payload_path(name)
+        path = REPO / scope / leaf
         if path.is_symlink():
             raise ValueError(f"Unexpected symlink in project payload: {path}")
         data = path.read_bytes()
@@ -398,6 +418,7 @@ def main():
     install.add_argument("--with", dest="groups", metavar="GROUP", choices=groups, action="append", default=[])
     for subparser in (install, subparsers.add_parser("uninstall", aliases=["restore"])):
         subparser.add_argument("--dry-run", action="store_true", help="show changes without writing anything")
+        subparser.add_argument("--version", action="version", version=(REPO / "VERSION").read_text().strip())
     args = parser.parse_args()
 
     platform_checks()
@@ -410,6 +431,7 @@ def main():
         parser.error("--with requires package installation")
     replace = installing and args.replace
     print(f"Configuration: {deployment.config}")
+    print(f"User data: {deployment.data}")
     print(f"Installer state: {deployment.state}")
     if packages:
         print("Package transaction: " + shlex.join([SUDO, *packages]), flush=True)

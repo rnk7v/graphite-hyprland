@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: CC0-1.0
-# Mode    Path relative to XDG_CONFIG_HOME
+# Mode    Path relative to XDG_CONFIG_HOME, or @data/ for XDG_DATA_HOME
 0644      hypr/hyprland.lua
 0644      hypr/hypridle.conf
 0644      hypr/hyprlock.conf
@@ -9,9 +9,17 @@
 0644      waybar/style.css
 0644      fuzzel/fuzzel.ini
 0644      mako/config
-0644      kitty/kitty.conf
+0644      foot/foot.ini
+0644      hyprland-mimeapps.list
+0644      xdg-desktop-portal/hyprland-portals.conf
+0644      systemd/user/graphite-session.target
+0644      systemd/user/graphite-session-watch.service
 0644      graphite/zsh/.zshrc
 0644      graphite/bin/session-lib
 0755      graphite/bin/capture
 0755      graphite/bin/desktop
+0644      graphite/bin/session-watch
 0644      graphite/bin/wifi
+0644      @data/applications/micro.desktop
+0644      @data/dbus-1/services/org.freedesktop.FileManager1.service
+0644      @data/dbus-1/services/org.freedesktop.Notifications.service

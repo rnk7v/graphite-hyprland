@@ -23,13 +23,11 @@ hl.env("GRAPHITE_OCR_LANG", "eng+deu")
 
 Install the corresponding Tesseract language data, such as `tesseract-data-deu`. Pick **Solid background** in quick settings to clear the saved wallpaper. The daemon starts on demand, and selection persists as an absolute path in `${XDG_STATE_HOME:-$HOME/.local/state}/graphite-desktop/wallpaper`.
 
-If you install the Bibata Modern Classic Xcursor theme separately, use `hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")` and `hyprctl setcursor Bibata-Modern-Classic 24`. Set `HYPRCURSOR_THEME` only if you also install a compatible Hyprcursor theme. [Bibata upstream](https://github.com/ful1e5/Bibata_Cursor)
+Graphite requests Bibata Modern Classic at 20 px by default. Install the Xcursor artwork separately; use `hyprctl setcursor Bibata-Modern-Classic 20` to apply it in the current session. Set `HYPRCURSOR_THEME` only if you also install a compatible Hyprcursor theme. [Bibata upstream](https://github.com/ful1e5/Bibata_Cursor)
 
 ## App configuration and data
 
-Kitty uses your existing Zsh startup files when present. Otherwise, the terminal shortcuts use the supplied Zsh prompt, completion, shortcuts, and history settings. Your login shell is unchanged. Kitty's Ctrl+F uses its built-in scrollback search. Graphite's terminal shortcuts share an opaque Kitty process per Hyprland session. After modifying Kitty's startup opacity settings, open a fresh Kitty process to verify the new settings.
-
-Mako, Waybar, Hypridle, Hyprlock, Fuzzel, and Kitty each have a standard XDG configuration file. The installer checks managed files for edits before replacing or restoring them. Keep a copy of any edits or carry them in your own checkout. For Hyprland-specific settings use `local.lua` so upgrades can apply directly.
+Mako, Waybar, Hypridle, Hyprlock, Fuzzel, and Foot each have a standard XDG configuration file. The installer checks managed files for edits before replacing or restoring them. Keep a copy of any edits or carry them in your own checkout. For Hyprland-specific settings use `local.lua` so upgrades can apply directly. Graphite’s Foot shortcuts use your existing Zsh startup file if present, or the Graphite fallback with history, completion and a compact Git prompt. Your login shell is unchanged. Ctrl+F searches scrollback; Ctrl+Shift+Alt+C copies the available scrollback. Open a new Foot window after changing its configuration.
 
 The Wi-Fi control uses NetworkManager and opens from Waybar or **Super+O**. It shows the current connection first, lists nearby networks from NetworkManager's cache, and offers a manual refresh. If a protected network needs credentials and no desktop secret agent is available, retry with the terminal password prompt. **Saved and hidden networks** opens NetworkManager's full editor.
 

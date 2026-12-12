@@ -42,7 +42,7 @@ python3 -m unittest discover -s tests -v
 for file in "$XDG_CONFIG_HOME"/hypr/hyprland.lua "$XDG_CONFIG_HOME"/hypr/graphite/*.lua; do
     luac -p "$file"
 done
-lua tests/config.lua "$XDG_CONFIG_HOME"
+WAYLAND_DISPLAY=wayland-fixture HYPRLAND_INSTANCE_SIGNATURE=graphite-fixture lua tests/config.lua "$XDG_CONFIG_HOME"
 python3 -m json.tool "$XDG_CONFIG_HOME/waybar/config.jsonc" >/dev/null
 python3 - "$XDG_CONFIG_HOME/waybar/style.css" <<'PYTHON'
 import ctypes
@@ -84,17 +84,9 @@ mako = Path(sys.argv[2]).read_text().splitlines()
 assert all(line.endswith("ff") for line in mako if "-color=#" in line)
 assert "border-radius=0" in mako and "border-size=1" in mako
 PYTHON
-kitty +runpy 'from kitty.config import load_config
-import sys
-errors = []
-options = load_config(sys.argv[1], accumulate_bad_lines=errors)
-print(*errors, sep="\n")
-assert not errors
-assert options.background_opacity == 1
-assert not options.dynamic_background_opacity
-assert not options.transparent_background_colors' "$XDG_CONFIG_HOME/kitty/kitty.conf"
-grep -Fxq 'map ctrl+a launch --type=background --stdin-source=@screen_scrollback /usr/bin/wl-copy' \
-    "$XDG_CONFIG_HOME/kitty/kitty.conf"
+foot --config "$XDG_CONFIG_HOME/foot/foot.ini" --check-config
+grep -Fxq 'alpha=1.0' "$XDG_CONFIG_HOME/foot/foot.ini"
+grep -Fxq 'pipe-scrollback=[wl-copy] Control+Shift+Alt+c' "$XDG_CONFIG_HOME/foot/foot.ini"
 Hyprland --verify-config -c "$XDG_CONFIG_HOME/hypr/hyprland.lua"
 ./uninstall.sh
 printf '%s\n' 'Static and isolated checks passed.'

@@ -22,7 +22,8 @@ xdg-user-dirs         xdg-user-dir
 waybar                waybar
 fuzzel                fuzzel
 mako                  mako makoctl
-kitty                 kitty
+foot                  foot
+thunar                Thunar thunar.service, FileManager1 and directory handling
 zsh                   zsh
 less                  less
 ttf-jetbrains-mono-nerd  Desktop and terminal font

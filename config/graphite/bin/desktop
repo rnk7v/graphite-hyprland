@@ -16,9 +16,7 @@ first() {
     fail "No supported application found ($*)"
 }
 terminal() {
-    exec kitty --config "$root/kitty/kitty.conf" -o background_opacity=1 \
-        -o dynamic_background_opacity=no -1 \
-        --instance-group "graphite-opaque-${HYPRLAND_INSTANCE_SIGNATURE:-local}" -- "$desktop" shell "$@"
+    exec foot --config "$root/foot/foot.ini" -- "$desktop" shell "$@"
 }
 
 profile_names() { LC_ALL=C timeout 3s powerprofilesctl list 2>/dev/null | sed -nE 's/^[ *]*([a-z-]+):[[:space:]]*$/\1/p'; }
@@ -31,9 +29,23 @@ bluetooth_status() { LC_ALL=C timeout 3s bluetoothctl show 2>/dev/null | awk '/P
 logout() {
     if [[ -n ${UWSM_FINALIZE_VARNAMES:-} ]] && available uwsm && uwsm check is-active hyprland >/dev/null 2>&1; then
         uwsm stop
-    else
-        hyprctl dispatch 'hl.dsp.exit()'
+        return
     fi
+
+    # Stop the authentication agent while its Wayland connection is still alive.
+    timeout 2s systemctl --user stop hyprpolkitagent.service >&2 ||
+        printf '%s\n' 'Graphite: auth agent did not stop before logout' >&2
+    local reply
+    if reply=$(timeout 3s hyprctl dispatch 'hl.dsp.exit()') && [[ $reply == ok ]]; then
+        return 0
+    fi
+    # A rejected exit must leave the still-running desktop able to authenticate.
+    if timeout 1s hyprctl version >/dev/null 2>&1 &&
+        timeout 1s systemctl --user is-active --quiet graphical-session.target; then
+        timeout 1s systemctl --user --no-block start hyprpolkitagent.service
+    fi
+    [[ -z $reply ]] || printf '%s\n' "$reply" >&2
+    return 1
 }
 
 keep_awake() (
@@ -58,28 +70,72 @@ keep_awake() (
     fi
 )
 
+bar_process() {
+    local pid name
+    pid=$(saved_process "$runtime/bar.pid") || return
+    IFS= read -r name 2>/dev/null < "/proc/$pid/comm" && [[ $name == waybar ]] || return 1
+    printf '%s\n' "$pid"
+}
+
 bar() (
     local action=$1 pid signal attempt
     session_runtime || return
     exec {lock}>"$runtime/bar.lock" || return
     flock "$lock" || return
-    if ! pid=$(saved_process "$runtime/bar.pid"); then
-        [[ $action != reload ]] || return 0
+    local state_file="$runtime/bar.request"
+    local revision=0 visibility=hide saved_revision saved_visibility
+    if [[ -r $state_file ]] && read -r saved_revision saved_visibility < "$state_file" &&
+        [[ $saved_revision =~ ^(0|[1-9][0-9]{0,14})$ && $saved_visibility =~ ^(show|hide)$ ]]; then
+        revision=$saved_revision
+        visibility=$saved_visibility
+    fi
+    case $action in
+        request)
+            [[ ${2:-} =~ ^[1-9][0-9]{0,14}$ && ${3:-} =~ ^(show|hide)$ ]] || return 2
+            # Exec jobs can reach the lock in a different order from the key events.
+            (( $2 > revision )) || return 0
+            revision=$2
+            visibility=$3;;
+        show|hide) visibility=$action;;
+        reset) visibility=hide;;
+        toggle) if [[ $visibility == show ]]; then visibility=hide; else visibility=show; fi;;
+        start|reload) ;;
+        *) return 2;;
+    esac
+    if [[ $action != start && $action != reload ]]; then
+        printf '%s %s\n' "$revision" "$visibility" > "$state_file.new" &&
+            mv -fT -- "$state_file.new" "$state_file" || return
+    fi
+    if pid=$(bar_process); then
+        case $action in
+            start) return 0;;
+            reset|reload)
+                kill -TERM "$pid" || return
+                for ((attempt=0; attempt<60; attempt++)); do
+                    [[ $(bar_process) == "$pid" ]] || break
+                    sleep 0.05
+                done
+                if [[ $(bar_process) == "$pid" ]]; then
+                    fail 'Waybar did not stop; refusing to start a duplicate'; return 1
+                fi
+                rm -f -- "$runtime/bar.pid";;
+        esac
+    fi
+    if ! pid=$(bar_process); then
+        rm -f -- "$runtime/bar.pid" || return
         waybar -c "$root/waybar/config.jsonc" -s "$root/waybar/style.css" > "$runtime/waybar.log" 2>&1 {lock}>&- &
         pid=$!
-        remember_process "$runtime/bar.pid" "$pid" || return
-        action=start
+        if ! remember_process "$runtime/bar.pid" "$pid"; then
+            kill -TERM "$pid" 2>/dev/null || true
+            fail "Could not record Waybar's process. See $runtime/waybar.log"
+            return
+        fi
     fi
     for ((attempt=0; attempt<60; attempt++)); do
         [[ $(saved_process "$runtime/bar.pid") == "$pid" ]] || break
-        # Linux's SIGUSR1 and SIGUSR2 handler masks.
-        if handles_signal "$pid" 0xa00; then
-            case $action in
-                start) return 0;;
-                reload) signal=USR2;;
-                toggle) signal=USR1;;
-            esac
-            [[ $(saved_process "$runtime/bar.pid") == "$pid" ]] && kill "-$signal" "$pid"
+        if handles_signal "$pid" 0xa00 && [[ $(bar_process) == "$pid" ]]; then
+            if [[ $visibility == show ]]; then signal=USR1; else signal=USR2; fi
+            kill "-$signal" "$pid"
             return
         fi
         sleep 0.05
@@ -144,20 +200,31 @@ start() (
     flock -n "$lock" || return 0
     [[ ! -e $runtime/started ]] || return 0
     export XDG_CURRENT_DESKTOP=${XDG_CURRENT_DESKTOP:-Hyprland}
-    local -a variables=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE)
+    local -a variables=(WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE GRAPHITE_DESKTOP)
     local name
-    for name in DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
+    for name in DISPLAY XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XCURSOR_THEME XCURSOR_SIZE XCURSOR_PATH; do
         [[ -v $name ]] && variables+=("$name")
     done
-    dbus-update-activation-environment --systemd "${variables[@]}" > "$runtime/dbus.log" 2>&1 ||
-        notice 'Could not update portal activation environment'
-    systemctl --user start hyprpolkitagent.service > "$runtime/polkit.log" 2>&1 ||
-        notice 'Could not start the authentication agent' "$runtime/polkit.log"
-    mako -c "$root/mako/config" > "$runtime/mako.log" 2>&1 {lock}>&- &
+    if ! dbus-update-activation-environment --systemd "${variables[@]}" > "$runtime/dbus.log" 2>&1; then
+        fail "Could not update session activation environment. See $runtime/dbus.log"
+        return
+    fi
+    if [[ -n ${UWSM_FINALIZE_VARNAMES:-} ]] && available uwsm && uwsm check is-active hyprland >/dev/null 2>&1; then
+        systemctl --user --no-block start hyprpolkitagent.service mako.service > "$runtime/systemd.log" 2>&1
+    else
+        systemctl --user start graphite-session.target > "$runtime/systemd.log" 2>&1
+    fi || { fail "Could not start session services. See $runtime/systemd.log"; return; }
+    if [[ ${XCURSOR_THEME:-} == Bibata-Modern-Classic ]]; then
+        hyprctl setcursor "$XCURSOR_THEME" "${XCURSOR_SIZE:-20}" > "$runtime/cursor.log" 2>&1 || true
+    fi
+    if available gnome-keyring-daemon; then
+        gnome-keyring-daemon --start --components=secrets > "$runtime/keyring.log" 2>&1 {lock}>&- &
+    fi
     hypridle -c "$root/hypr/hypridle.conf" > "$runtime/idle.log" 2>&1 {lock}>&- &
     wl-paste --type text --watch "$desktop" clipboard-store > "$runtime/clipboard-text.log" 2>&1 {lock}>&- &
     wl-paste --type image --watch "$desktop" clipboard-store > "$runtime/clipboard-image.log" 2>&1 {lock}>&- &
     wallpaper restore {lock}>&- &
+    bar start {lock}>&- &
     touch -- "$runtime/started"
 )
 
@@ -181,7 +248,8 @@ request_lock() {
 history() {
     local dir=$data_home/graphite-desktop
     mkdir -p -- "$dir" || return
-    flock "$dir/clipboard.lock" cliphist -config-path /dev/null -db-path "$dir/clipboard.db" "$@"
+    # Keep the existing 750-item cap for text and images without resetting the database.
+    flock "$dir/clipboard.lock" cliphist -config-path /dev/null -db-path "$dir/clipboard.db" -max-items 750 "$@"
 }
 
 restore_clipboard() (
@@ -195,19 +263,29 @@ restore_clipboard() (
 )
 
 settings() {
-    local choice
-    choice=$(choose Settings 'Wi-Fi' 'Bluetooth' 'Sound' 'Brightness' 'Power profile' \
-        'Toggle keep awake' 'Media controls' 'Notifications' 'Keyboard shortcuts' \
+    local choice network bluetooth volume bright profile awake
+    network=$(LC_ALL=C timeout 2s nmcli radio wifi 2>/dev/null) || network=unavailable
+    bluetooth=$(bluetooth_status) || bluetooth=unavailable
+    volume=$(timeout 2s wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || volume=unavailable
+    bright=$(brightnessctl -c backlight -m 2>/dev/null | cut -d, -f4)
+    profile=$(timeout 2s powerprofilesctl get 2>/dev/null) || profile=unavailable
+    awake=$("$desktop" awake-status 2>/dev/null) || awake=off
+    choice=$(choose Settings "Wi-Fi ($network)" "Bluetooth (${bluetooth:-unavailable})" \
+        "Sound (${volume#Volume: })" "Brightness (${bright:-unavailable})" "Power profile ($profile)" \
+        "Keep awake ($awake)" 'Media controls' 'Notifications' 'System settings' 'Keyboard shortcuts' \
         'Change wallpaper' 'Solid background' 'Session / power') || return 0
     case $choice in
-        Wi-Fi) exec "$desktop" network;;
-        Bluetooth) exec "$desktop" bluetooth;;
-        Sound) exec "$desktop" audio;;
-        Brightness) exec "$desktop" brightness;;
-        'Power profile') exec "$desktop" power;;
-        'Toggle keep awake') keep_awake;;
+        'Wi-Fi ('*) exec "$desktop" network;;
+        'Bluetooth ('*) exec "$desktop" bluetooth;;
+        'Sound ('*) exec "$desktop" audio;;
+        'Brightness ('*) exec "$desktop" brightness;;
+        'Power profile ('*) exec "$desktop" power;;
+        'Keep awake ('*) keep_awake;;
         'Media controls') exec "$desktop" media;;
         Notifications) exec "$desktop" notifications;;
+        'System settings')
+            if available systemsettings; then exec systemsettings; fi
+            fail 'No system settings application installed';;
         'Keyboard shortcuts') exec "$desktop" keys;;
         'Change wallpaper') exec "$desktop" wallpaper;;
         'Solid background') exec "$desktop" clear-wallpaper;;
@@ -226,9 +304,7 @@ case ${1:-settings} in
                 GRAPHITE_PANEL=1 exec "$desktop" "$1";;
             *) exit 2;;
         esac;;
-    settings)
-        if [[ -x $root/graphite/local/session ]]; then exec "$root/graphite/local/session" settings; fi
-        settings;;
+    settings) settings;;
     network)
         available nmcli || { fail 'NetworkManager is unavailable'; exit 1; }
         exec python3 "$root/graphite/bin/wifi";;
@@ -240,8 +316,7 @@ case ${1:-settings} in
             available nmtui || { fail 'NetworkManager connection editor is unavailable'; exit 1; }
             command=(nmtui)
         fi
-        exec kitty --config "$root/kitty/kitty.conf" --class graphite-network --title 'Wi-Fi' \
-            -o remember_window_size=no -o background_opacity=1 -- "${command[@]}";;
+        exec foot --config "$root/foot/foot.ini" --app-id graphite-network --title 'Wi-Fi' -- "${command[@]}";;
     wifi-auth)
         [[ $# == 3 && $2 =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ && $3 =~ ^[[:alnum:]_.-]+$ ]] || exit 2
         if LC_ALL=C nmcli --ask --wait 45 device wifi connect "$2" ifname "$3"; then
@@ -286,7 +361,7 @@ case ${1:-settings} in
         if [[ $address =~ ^0x[0-9a-f]+$ ]]; then
             hyprctl dispatch "hl.dsp.window.close({ window = 'address:$address' })"
         else
-            exec kitty --config "$root/kitty/kitty.conf" --class graphite-dropterm -- "$desktop" shell
+            exec foot --config "$root/foot/foot.ini" --app-id graphite-dropterm -- "$desktop" shell
         fi;;
     files)
         if available thunar || available dolphin || available nautilus || available nemo; then
@@ -294,14 +369,31 @@ case ${1:-settings} in
         fi
         if available yazi; then terminal yazi; fi
         fail 'Install a file manager, for example Thunar';;
-    browser) first firefox chromium brave brave-browser google-chrome-stable librewolf zen-browser;;
-    code) first code codium zed kate mousepad;;
+    browser) first google-chrome-stable zen-browser firefox brave brave-browser chromium librewolf;;
+    code)
+        for program in code codium zed zeditor kate gnome-text-editor mousepad; do
+            if available "$program"; then exec "$program"; fi
+        done
+        if available nvim; then terminal nvim; fi
+        if available micro; then terminal micro; fi
+        fail 'Install a code editor, for example Micro';;
     edit)
+        for program in kate gnome-text-editor mousepad; do
+            if available "$program"; then exec "$program"; fi
+        done
+        if available micro; then terminal micro; fi
         if available nano; then terminal nano; fi
-        if available vi; then terminal vi; fi
-        first kate mousepad gnome-text-editor;;
-    office) first libreoffice onlyoffice-desktopeditors;;
-    processes) terminal top;;
+        terminal vi;;
+    office) first wps onlyoffice-desktopeditors libreoffice;;
+    processes)
+        if available gnome-system-monitor; then exec gnome-system-monitor; fi
+        if available plasma-systemmonitor; then exec plasma-systemmonitor --page-name Processes; fi
+        if available btop; then terminal btop; fi
+        terminal top;;
+    session-watch)
+        session_runtime || exit
+        exec python3 "$root/graphite/bin/session-watch" \
+            "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock";;
     edit-overrides)
         overrides=$root/graphite/local.lua
         (set -o noclobber; printf '%s\n' '-- Local Hyprland overrides' > "$overrides") 2>/dev/null || [[ -f $overrides ]] || exit 1
@@ -396,6 +488,10 @@ case ${1:-settings} in
         exec "$root/graphite/bin/capture" "$1";;
     wallpaper|random-wallpaper|clear-wallpaper) wallpaper "$1";;
     bar) bar toggle;;
+    bar-request) bar request "${2:-}" "${3:-}";;
+    bar-show) bar show;;
+    bar-hide) bar hide;;
+    bar-reset) bar reset;;
     bar-start) bar start;;
     awake-toggle) keep_awake;;
     awake-status)

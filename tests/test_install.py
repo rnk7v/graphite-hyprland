@@ -23,16 +23,18 @@ class InstallationTests(unittest.TestCase):
         self.home.mkdir()
         self.config = self.root / "user config"
         self.state = self.root / "other state"
+        self.data = self.root / "user data"
         environment = {
             "PATH": os.environ["PATH"],
             "HOME": str(self.home),
             "XDG_CONFIG_HOME": str(self.config),
             "XDG_STATE_HOME": str(self.state),
+            "XDG_DATA_HOME": str(self.data),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         self.addCleanup(patch.stopall)
         patch.dict(os.environ, environment, clear=True).start()
-        self.original = self.config / "kitty/kitty.conf"
+        self.original = self.config / "foot/foot.ini"
 
     def invoke(self, command="install", *args, ok=True, absolute=True):
         path = manage.REPO / f"{command}.sh"
@@ -54,17 +56,18 @@ class InstallationTests(unittest.TestCase):
         self.assertIn("brightnessctl", output)
         self.assertFalse(self.config.exists())
         self.assertFalse(self.state.exists())
+        self.assertFalse(self.data.exists())
 
     def test_conflict_backup_repeat_restore(self):
         self.create_original()
-        unrelated = self.config / "kitty/unrelated"
+        unrelated = self.config / "foot/unrelated"
         unrelated.write_text("retain me")
         self.assertIn("Existing file needs --replace", self.invoke("install", "--skip-packages", ok=False))
         self.assertEqual(self.original.read_text(), "original\n")
         self.invoke("install", "--skip-packages", "--replace", absolute=False)
         installed = self.config / "graphite/bin/desktop"
         self.assertTrue(os.access(installed, os.X_OK))
-        self.assertIn("allow_remote_control no", self.original.read_text())
+        self.assertIn("alpha=1.0", self.original.read_text())
         installer = manage.Deployment()
         first_record = installer.current.read_bytes()
         self.assertIn("No configuration changes needed", self.invoke("install", "--skip-packages"))
@@ -110,10 +113,10 @@ class InstallationTests(unittest.TestCase):
         other = self.root / "outside config"
         other.mkdir()
         self.config.mkdir()
-        (self.config / "kitty").symlink_to(other, target_is_directory=True)
+        (self.config / "foot").symlink_to(other, target_is_directory=True)
         self.assertIn("Expected a real directory", self.invoke("install", "--skip-packages", "--replace", ok=False))
         self.assertFalse(any(other.iterdir()))
-        (self.config / "kitty").unlink()
+        (self.config / "foot").unlink()
         self.original.mkdir(parents=True)
         self.assertIn("Expected a regular file or symlink",
                       self.invoke("install", "--skip-packages", "--replace", ok=False))
@@ -184,7 +187,7 @@ class InstallationTests(unittest.TestCase):
         self.invoke("install", "--skip-packages", "--replace")
         installer = manage.Deployment()
         desired = manage.payload()
-        name = "kitty/kitty.conf"
+        name = "foot/foot.ini"
         updated = b"# updated release\n"
         desired[name] = (manage.signature(updated, 0o644), updated)
         with contextlib.redirect_stdout(io.StringIO()):
@@ -193,6 +196,35 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.original.read_bytes(), updated)
         self.invoke("uninstall")
         self.assertEqual(self.original.read_text(), "original\n")
+
+    def test_v1_upgrade_restores_kitty_and_backs_up_xdg_data(self):
+        installer = manage.Deployment()
+        kitty = self.config / "kitty/kitty.conf"
+        kitty.parent.mkdir(parents=True)
+        kitty.write_text("original Kitty\n")
+        legacy = b"legacy Graphite Kitty\n"
+        service = self.data / "dbus-1/services/org.freedesktop.FileManager1.service"
+        service.parent.mkdir(parents=True)
+        service.write_text("original service\n")
+        service.chmod(0o640)
+        generic = self.config / "mimeapps.list"
+        generic.write_text("[Default Applications]\ninode/directory=other.desktop;\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            installer.transact(installer.plan(
+                {"kitty/kitty.conf": (manage.signature(legacy, 0o644), legacy)}, replace=True))
+        self.assertEqual(installer.installed()["version"], 1)
+        self.invoke("install", "--skip-packages", "--replace")
+        self.assertEqual(kitty.read_text(), "original Kitty\n")
+        self.assertIn("SystemdService=thunar.service", service.read_text())
+        self.assertIn("other.desktop", generic.read_text())
+        self.assertIn("No configuration changes needed", self.invoke("install", "--skip-packages"))
+        with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.root / "wrong data")}):
+            self.assertIn("Use the installation's XDG_DATA_HOME", self.invoke("uninstall", ok=False))
+        self.invoke("uninstall")
+        self.assertEqual(service.read_text(), "original service\n")
+        self.assertEqual(stat.S_IMODE(service.stat().st_mode), 0o640)
+        self.assertFalse((self.config / "hyprland-mimeapps.list").exists())
+        self.assertEqual(installer.installed()["version"], 1)
 
     def test_uninstall_handles_removed_managed_directory(self):
         self.invoke("install", "--skip-packages")
@@ -206,11 +238,11 @@ class InstallationTests(unittest.TestCase):
         self.create_original()
         self.invoke("install", "--skip-packages", "--replace")
         installer = manage.Deployment()
-        name = installer.installed()["files"]["kitty/kitty.conf"]["original"]["backup"]
+        name = installer.installed()["files"]["foot/foot.ini"]["original"]["backup"]
         (installer.state / name).write_text("damaged")
         self.assertIn("Backup missing or failed its checksum", self.invoke("uninstall", ok=False))
         for name in manage.payload():
-            self.assertTrue((self.config / name).exists(), name)
+            self.assertTrue(installer.destination(name).exists(), name)
         self.assertFalse(installer.pending.exists())
 
     def test_restore_preserves_extended_attributes(self):
@@ -250,7 +282,7 @@ class InstallationTests(unittest.TestCase):
 
     def test_directory_swap_during_write_cannot_redirect_target(self):
         self.config.mkdir()
-        destination = self.config / "kitty"
+        destination = self.config / "foot"
         destination.mkdir()
         moved = self.config / "moved"
         other = self.root / "unrelated"
