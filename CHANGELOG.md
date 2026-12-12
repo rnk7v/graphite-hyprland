@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased follow-up
+
+- Remove inner gaps on regular tiled workspaces; retain 1 px borders and the special workspace inset.
+- Restore Ctrl+A scrollback copying while keeping the alternate shortcut.
+- Handle Ctrl+Enter and unused extended Ctrl+punctuation sequences in the fallback Zsh editor.
+- Add optional fullscreen CAVA and CMatrix launchers that preserve the originating shell, with adjustable cell dimensions for different displays.
+- Update configuration checks and documentation. Native regression and graphical acceptance are pending for these changes.
+
 ## v2.0.0-rc.1
 
 - Replace Kitty with opaque Foot terminals for regular windows, the drop-down, and Wi-Fi authentication. Move full scrollback copying to Ctrl+Shift+Alt+C.
