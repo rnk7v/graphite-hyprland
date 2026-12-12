@@ -92,10 +92,10 @@ Foot and Thunar are core packages. The `apps` group adds Firefox, Micro, Mousepa
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+Shift+Alt+C | Copy the available terminal scrollback to the clipboard |
+| Ctrl+A or Ctrl+Shift+Alt+C | Copy the available terminal scrollback to the clipboard |
 | Ctrl+Shift+C | Copy the current selection |
 | Ctrl+C | Interrupt the foreground command |
 | Ctrl+V or Ctrl+Shift+V | Paste from the clipboard |
 | Ctrl+F or Ctrl+Shift+R | Search terminal scrollback |
 
-Ctrl+A moves to the beginning of the line in the default shell. Clipboard history stores up to 750 text and image entries, subject to cliphist's per-entry size limit.
+In Foot, use Home to move to the beginning of the line. The Graphite fallback Zsh accepts Ctrl+Enter as Enter and ignores unused Ctrl+semicolon, Ctrl+apostrophe, Ctrl+period and Ctrl+comma sequences. Existing user Zsh configurations are not overwritten. Optional `cava` and `cm` launch fullscreen visualizers from the fallback shell and return to that shell when closed. Clipboard history stores up to 750 text and image entries, subject to cliphist's per-entry size limit.
