@@ -18,7 +18,7 @@ window#waybar {
 #workspaces button {
     padding: 0 11px;
     color: #888888;
-    background: transparent;
+    background: #101010;
 }
 
 #workspaces button.active {
@@ -43,8 +43,10 @@ window#waybar {
 #battery.warning:not(.charging) { color: #d0b080; }
 #battery.critical { color: #ff7777; }
 
-tooltip {
+menu, tooltip {
     background-color: #181818;
     color: #eeeeee;
     border: 1px solid #333333;
 }
+
+menuitem:hover { background-color: #303030; }

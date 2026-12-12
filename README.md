@@ -1,8 +1,8 @@
 # Graphite Hyprland
 
-A standalone Arch Linux desktop with a graphite palette, square windows, and a Waybar panel that opens with **Super+J**. Hyprland uses 2px inner gaps, zero outer gaps on regular workspaces, and 1px borders. Animations, blur, and shadows are disabled.
+A standalone Arch Linux desktop with an opaque graphite palette, square windows, and a Waybar panel that opens with **Super+J**. Hyprland uses 2px inner gaps, zero outer gaps on regular workspaces, and 1px borders. Animations, blur, and shadows are disabled.
 
-Press **Super+A** for Fuzzel, **Super+Enter** for Kitty, **Super+G** for quick settings, and **Super+/** for searchable shortcuts. Graphite includes clipboard history, screenshots, recording, offline OCR, media controls, Mako notifications, and a Hyprlock session.
+Press **Super+A** for Fuzzel, **Super+Enter** for Kitty, **Super+G** for quick settings, and **Super+/** for searchable shortcuts. In Kitty, **Ctrl+A** copies scrollback. Graphite includes clipboard history, screenshots, recording, offline OCR, media controls, Mako notifications, and a Hyprlock session.
 
 ## Install
 
@@ -16,9 +16,9 @@ cd graphite-hyprland
 ./install.sh
 ```
 
-Add `--with laptop` for brightness keys or `--with apps` for a browser, file manager, and editors. You can repeat `--with` to combine groups. Review the [core packages](packages/core.tsv), [optional groups](packages/optional.tsv), and [hardware notes](packages/hardware.md). If you handle packages yourself, run the package command shown by the preview as an administrator, then run `./install.sh --skip-packages`.
+Add `--with laptop` for brightness keys, `--with network` for NetworkManager Wi-Fi controls, or `--with apps` for a browser, file manager, and editors. You can repeat `--with` to combine groups. Review the [core packages](packages/core.tsv), [optional groups](packages/optional.tsv), and [hardware notes](packages/hardware.md). If you handle packages yourself, run the package command shown by the preview as an administrator, then run `./install.sh --skip-packages`.
 
-On an existing installation, run from a TTY or a different desktop session. Preview with `./install.sh --dry-run --replace`, then use `./install.sh --replace` to back up and replace the listed files. To upgrade, pull the new revision and rerun the installer. Graphite preserves the originals from your first installation and reports locally edited managed files.
+On a desktop with pre-existing configuration, run from a TTY or a different session. Preview with `./install.sh --dry-run --replace`, then use `./install.sh --replace` to back up and replace the listed files. To upgrade a Graphite installation, check out the desired release and rerun the installer from a TTY. Graphite preserves the originals from your first installation and reports locally edited managed files. The same procedure from the previous release restores that release's configuration. Use `--skip-packages` for a configuration-only upgrade or rollback when its dependencies are already installed.
 
 Start `start-hyprland` from a TTY or select **Hyprland** in your login manager. Network, login manager, drivers, and system-service configuration are administered separately.
 

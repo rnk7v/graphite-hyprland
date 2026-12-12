@@ -275,6 +275,27 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual((other / self.original.name).read_text(), "outside target")
         self.assertEqual(list(moved.iterdir()), [])
 
+    def test_recovery_keeps_independent_deletion_of_replaced_file(self):
+        self.create_original()
+        installer = manage.Deployment()
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan = installer.plan(manage.payload(), replace=True)
+
+            def interrupt_commit(path, value):
+                if path == installer.current:
+                    raise SystemExit(17)
+                write(path, value)
+
+            write = manage.write_json
+            with patch.object(manage, "write_json", side_effect=interrupt_commit):
+                with self.assertRaises(SystemExit):
+                    installer.transact(plan)
+            self.original.unlink()
+            with self.assertRaisesRegex(ValueError, "destination changed independently"):
+                installer.recover()
+        self.assertFalse(self.original.exists())
+        self.assertTrue(installer.pending.exists())
+
     def test_failed_dependency_transaction_never_replaces_configs(self):
         self.create_original()
         command = [str(manage.REPO / "install.sh"), "--replace"]

@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: CC0-1.0
+"""Show NetworkManager's nearby networks in the Graphite launcher."""
+
+import csv
+import os
+import re
+import subprocess
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+DESKTOP = ROOT / "graphite/bin/desktop"
+BSSID = re.compile(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}")
+INTERFACE = re.compile(r"[a-zA-Z0-9_.-]+")
+
+
+def nm(*args, wait=5):
+    return subprocess.run(
+        ["nmcli", "--wait", str(wait), *args],
+        env={**os.environ, "LC_ALL": "C.UTF-8"},
+        encoding="utf-8", errors="replace", capture_output=True, timeout=wait + 2,
+    )
+
+
+def select(prompt, entries):
+    config = ROOT / "graphite/local/fuzzel.ini"
+    if not config.is_file():
+        config = ROOT / "fuzzel/fuzzel.ini"
+    command = [
+        "fuzzel", "--config", str(config), "--dmenu", "--only-match", "--index",
+        "--width", "42", "--minimal-lines", "--prompt", f"{prompt} ",
+    ]
+    if os.environ.get("GRAPHITE_PANEL") == "1":
+        command += ["--anchor", "top-right", "--x-margin", "8", "--y-margin", "36",
+                    "--keyboard-focus", "on-demand"]
+    result = subprocess.run(command, input="\n".join(entries) + "\n", text=True, capture_output=True)
+    if result.returncode or not result.stdout.strip().isdecimal():
+        return None
+    index = int(result.stdout)
+    return index if index < len(entries) else None
+
+
+def label(text):
+    return "".join(char if char.isprintable() else "�" for char in text)
+
+
+def access_points(output):
+    points = []
+    for line in output.split("\n"):
+        try:
+            fields = next(csv.reader([line], delimiter=":", escapechar="\\", quoting=csv.QUOTE_NONE, strict=True))
+        except csv.Error:
+            continue
+        if len(fields) != 6:
+            continue
+        active, ssid, bssid, signal, security, device = fields
+        if not ssid or not BSSID.fullmatch(bssid) or not INTERFACE.fullmatch(device):
+            continue
+        if not signal.isascii() or not signal.isdecimal() or int(signal) > 100:
+            continue
+        points.append((active == "*", ssid, bssid, int(signal), security, device))
+    points.sort(key=lambda point: (not point[0], -point[3]))
+    seen = set()
+    for point in points:
+        _, ssid, _, _, security, device = point
+        key = ssid, security, device
+        if key not in seen:
+            seen.add(key)
+            yield point
+
+
+def notice(title, detail=""):
+    print(f"Wi-Fi: {title} {detail}".rstrip(), flush=True)
+    subprocess.run(["notify-send", "-a", "Graphite", "--", title, detail], check=False)
+
+
+def connect(point):
+    active, ssid, bssid, _, security, device = point
+    if active:
+        return
+    result = nm("device", "wifi", "connect", bssid, "ifname", device, wait=45)
+    if not result.returncode:
+        notice("Wi-Fi connected", label(ssid))
+        return
+    notice("Wi-Fi connection failed", label(result.stderr.strip()))
+    if security not in ("", "--") and select("Wi-Fi", ["Cancel", "Retry with a terminal password prompt…"]) == 1:
+        os.execv(DESKTOP, [str(DESKTOP), "wifi-connect", bssid, device])
+
+
+def manage():
+    rescan = "no"
+    while True:
+        radio = nm("radio", "wifi")
+        if radio.returncode or radio.stdout.strip() not in ("enabled", "disabled"):
+            notice("NetworkManager Wi-Fi is unavailable", label(radio.stderr.strip()))
+            return 1
+        enabled = radio.stdout.strip() == "enabled"
+        entries, actions = [], []
+        if enabled:
+            scan = nm("--terse", "--escape", "yes", "--fields", "IN-USE,SSID,BSSID,SIGNAL,SECURITY,DEVICE",
+                      "device", "wifi", "list", "--rescan", rescan, wait=8)
+            if scan.returncode:
+                notice("Could not list nearby networks", label(scan.stderr.strip()))
+            for point in access_points(scan.stdout):
+                active, ssid, _, signal, security, _ = point
+                secured = label(security) if security not in ("", "--") else "Open"
+                prefix = "Connected · " if active else ""
+                entries.append(f"{prefix}{label(ssid)}  ·  {signal}%  ·  {secured}")
+                actions.append(point)
+            entries.append("Refresh nearby networks")
+            actions.append("refresh")
+        entries.extend(["Turn Wi-Fi off" if enabled else "Turn Wi-Fi on", "Saved and hidden networks…"])
+        actions.extend(["off" if enabled else "on", "advanced"])
+        index = select("Wi-Fi" if enabled else "Wi-Fi is off", entries)
+        if index is None:
+            return 0
+        action = actions[index]
+        if action == "refresh":
+            rescan = "yes"
+            continue
+        if action == "advanced":
+            os.execv(DESKTOP, [str(DESKTOP), "wifi-advanced"])
+        if action == "off" and select("Disconnect Wi-Fi?", ["Cancel", "Turn Wi-Fi off"]) != 1:
+            return 0
+        if isinstance(action, tuple):
+            connect(action)
+        else:
+            result = nm("radio", "wifi", action)
+            if result.returncode:
+                notice("Could not change Wi-Fi power", label(result.stderr.strip()))
+                return 1
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(manage())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        notice("Wi-Fi control could not finish", str(error))
+        raise SystemExit(1)

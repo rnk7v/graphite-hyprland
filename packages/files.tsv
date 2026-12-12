@@ -14,3 +14,4 @@
 0644      graphite/bin/session-lib
 0755      graphite/bin/capture
 0755      graphite/bin/desktop
+0644      graphite/bin/wifi

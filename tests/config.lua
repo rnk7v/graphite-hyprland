@@ -4,7 +4,7 @@ package.path = root .. "/hypr/?.lua;" .. package.path
 
 local settings, keys, callbacks, start, environment = {}, {}, {}, nil, {}
 local submap = ""
-local monitor, rules = nil, {}
+local monitor, rules, workspaces = nil, {}, {}
 local function dispatchers(prefix)
     return setmetatable({}, {
         __index = function(_, key) return dispatchers(prefix .. key .. ".") end,
@@ -15,6 +15,7 @@ local command
 hl = setmetatable({
     monitor = function(options) monitor = options end,
     window_rule = function(options) rules[options.name] = options end,
+    workspace_rule = function(options) workspaces[options.workspace] = options end,
     config = function(options)
         for name, group in pairs(options) do settings[name] = group end
     end,
@@ -39,13 +40,22 @@ assert(settings.decoration.shadow.enabled == false)
 assert(settings.decoration.rounding == 0)
 assert(settings.general.gaps_in == 2)
 assert(settings.general.gaps_out == 0)
+assert(workspaces["special:special"].gaps_out == 15)
 assert(settings.general.border_size == 1)
 assert(settings.general.col.active_border == "rgba(888888ff)")
 assert(settings.general.col.inactive_border == "rgba(303030ff)")
 assert(monitor.output == "" and monitor.mode == "preferred" and monitor.position == "auto")
 assert(settings.misc.background_color == "rgba(131313ff)")
-assert(rules["graphite-opacity"].opacity == "0.90 override 0.90 override 1.0 override")
-assert(rules["graphite-fullscreen"].opacity == "1.0 override 1.0 override 1.0 override")
+assert(settings.decoration.active_opacity == 1 and settings.decoration.inactive_opacity == 1)
+assert(settings.decoration.fullscreen_opacity == 1 and settings.decoration.dim_special == 0)
+assert(settings.decoration.dim_inactive == false and settings.misc.session_lock_xray == false)
+assert(rules["graphite-pinned"].border_color == "rgba(aaaaaaff) rgba(777777ff)")
+assert(rules["graphite-terminal-surface"].force_rgbx)
+assert(rules["graphite-terminal-surface"].match.initial_class:find("graphite%-dropterm"))
+assert(rules["graphite-network-dialog"].float and rules["graphite-network-dialog"].center)
+for name, rule in pairs(rules) do
+    assert(not rule.opacity, "unexpected compositor opacity in " .. name)
+end
 assert(environment.GRAPHITE_DESKTOP == root .. "/graphite/bin/desktop")
 assert(keys["SUPER + J"].handler.args:match("desktop' bar$"))
 assert(keys["SUPER + A"].handler.args:match("desktop' launcher$"))

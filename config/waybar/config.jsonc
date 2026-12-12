@@ -11,7 +11,7 @@
   "custom/apps": {
     "format": "",
     "tooltip-format": "Applications (Super+A)",
-    "on-click": "\"$GRAPHITE_DESKTOP\" launcher"
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel launcher"
   },
   "hyprland/workspaces": {"format": "{name}", "on-click": "activate"},
   "clock": {"format": "{:%a %d %b  ·  %H:%M}", "tooltip-format": "{calendar}"},
@@ -22,7 +22,7 @@
     "format-ethernet": "󰈀",
     "format-disconnected": "󰖪",
     "format-disabled": "󰖪",
-    "on-click": "\"$GRAPHITE_DESKTOP\" network",
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel network",
     "tooltip-format-wifi": "{essid} ({signalStrength}%)",
     "tooltip-format-disconnected": "Network disconnected",
     "tooltip-format-disabled": "Network disabled"
@@ -33,7 +33,7 @@
     "format-disabled": "󰂲",
     "format-off": "󰂲",
     "format-no-controller": "󰂲",
-    "on-click": "\"$GRAPHITE_DESKTOP\" bluetooth",
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel bluetooth",
     "tooltip-format": "Bluetooth: {status}",
     "tooltip-format-connected": "Bluetooth: {num_connections} connected"
   },
@@ -42,14 +42,14 @@
     "format-muted": "󰝟",
     "format-icons": {"default": ["", "", ""]},
     "max-volume": 150,
-    "on-click": "\"$GRAPHITE_DESKTOP\" mixer",
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel audio",
     "on-click-right": "\"$GRAPHITE_DESKTOP\" mute",
     "on-scroll-up": "wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 5%+",
     "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
   },
   "backlight": {
     "format": "󰃠 {percent}%",
-    "on-click": "\"$GRAPHITE_DESKTOP\" brightness",
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel brightness",
     "on-scroll-up": "\"$GRAPHITE_DESKTOP\" brightness-up",
     "on-scroll-down": "\"$GRAPHITE_DESKTOP\" brightness-down"
   },
@@ -57,7 +57,7 @@
     "format": "{icon}",
     "format-icons": {"default": "", "performance": "", "balanced": "", "power-saver": ""},
     "tooltip-format": "Power profile: {profile}",
-    "on-click": "\"$GRAPHITE_DESKTOP\" power"
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel power"
   },
   "battery": {
     "format": "{icon} {capacity}%",
@@ -69,6 +69,6 @@
   "custom/settings": {
     "format": "",
     "tooltip-format": "Quick settings (Super+G)",
-    "on-click": "\"$GRAPHITE_DESKTOP\" settings"
+    "on-click": "\"$GRAPHITE_DESKTOP\" panel settings"
   }
 }

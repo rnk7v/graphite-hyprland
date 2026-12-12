@@ -4,6 +4,9 @@ root=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd) || e
 desktop=$root/graphite/bin/desktop
 export GRAPHITE_DESKTOP=$desktop XDG_CONFIG_HOME=$root
 launcher=(fuzzel --config "$root/fuzzel/fuzzel.ini")
+if [[ -r $root/graphite/local/fuzzel.ini ]]; then
+    launcher=(fuzzel --config "$root/graphite/local/fuzzel.ini")
+fi
 state_home=${XDG_STATE_HOME:-}
 [[ $state_home == /* ]] || state_home=$HOME/.local/state
 data_home=${XDG_DATA_HOME:-}
@@ -22,7 +25,12 @@ available() { command -v "$1" >/dev/null; }
 choose() {
     local prompt=$1
     shift
-    printf '%s\n' "$@" | "${launcher[@]}" --dmenu --only-match --width 55 --prompt "$prompt: "
+    local -a position=()
+    if [[ ${GRAPHITE_PANEL:-} == 1 ]]; then
+        position=(--anchor top-right --x-margin 8 --y-margin 36 --keyboard-focus on-demand)
+    fi
+    printf '%s\n' "$@" | "${launcher[@]}" "${position[@]}" --dmenu --only-match \
+        --minimal-lines --width 42 --prompt "$prompt: "
 }
 confirm() { [[ $(choose "$1" Cancel Confirm) == Confirm ]]; }
 

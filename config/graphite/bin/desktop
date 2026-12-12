@@ -16,8 +16,9 @@ first() {
     fail "No supported application found ($*)"
 }
 terminal() {
-    exec kitty --config "$root/kitty/kitty.conf" -1 \
-        --instance-group "graphite-${HYPRLAND_INSTANCE_SIGNATURE:-local}" -- "$desktop" shell "$@"
+    exec kitty --config "$root/kitty/kitty.conf" -o background_opacity=1 \
+        -o dynamic_background_opacity=no -1 \
+        --instance-group "graphite-opaque-${HYPRLAND_INSTANCE_SIGNATURE:-local}" -- "$desktop" shell "$@"
 }
 
 profile_names() { LC_ALL=C timeout 3s powerprofilesctl list 2>/dev/null | sed -nE 's/^[ *]*([a-z-]+):[[:space:]]*$/\1/p'; }
@@ -26,7 +27,6 @@ set_profile() {
     powerprofilesctl set "$1" && notice "Power profile: $1"
 }
 brightness() { brightnessctl -c backlight "$@" || fail 'No writable display backlight'; }
-wifi_status() { LC_ALL=C timeout 3s nmcli radio wifi 2>/dev/null; }
 bluetooth_status() { LC_ALL=C timeout 3s bluetoothctl show 2>/dev/null | awk '/Powered:/{print $2; exit}'; }
 logout() {
     if [[ -n ${UWSM_FINALIZE_VARNAMES:-} ]] && available uwsm && uwsm check is-active hyprland >/dev/null 2>&1; then
@@ -151,9 +151,8 @@ start() (
     done
     dbus-update-activation-environment --systemd "${variables[@]}" > "$runtime/dbus.log" 2>&1 ||
         notice 'Could not update portal activation environment'
-    if ! systemctl --user is-active --quiet hyprpolkitagent.service; then
-        /usr/lib/hyprpolkitagent/hyprpolkitagent > "$runtime/polkit.log" 2>&1 {lock}>&- &
-    fi
+    systemctl --user start hyprpolkitagent.service > "$runtime/polkit.log" 2>&1 ||
+        notice 'Could not start the authentication agent' "$runtime/polkit.log"
     mako -c "$root/mako/config" > "$runtime/mako.log" 2>&1 {lock}>&- &
     hypridle -c "$root/hypr/hypridle.conf" > "$runtime/idle.log" 2>&1 {lock}>&- &
     wl-paste --type text --watch "$desktop" clipboard-store > "$runtime/clipboard-text.log" 2>&1 {lock}>&- &
@@ -187,25 +186,13 @@ history() {
 
 settings() {
     local choice
-    choice=$(choose Settings 'Network settings' 'Toggle Wi-Fi' 'Bluetooth settings' 'Toggle Bluetooth' \
-        'Audio mixer' 'Brightness' 'Power profile' 'Toggle keep awake' 'Media controls' \
-        'Notifications' 'Keyboard shortcuts' 'Change wallpaper' 'Solid background' 'Session / power') || return 0
+    choice=$(choose Settings 'Wi-Fi' 'Bluetooth' 'Sound' 'Brightness' 'Power profile' \
+        'Toggle keep awake' 'Media controls' 'Notifications' 'Keyboard shortcuts' \
+        'Change wallpaper' 'Solid background' 'Session / power') || return 0
     case $choice in
-        'Network settings') exec "$desktop" network;;
-        'Toggle Wi-Fi')
-            case $(wifi_status) in
-                enabled) nmcli radio wifi off;;
-                disabled) nmcli radio wifi on;;
-                *) fail 'No NetworkManager Wi-Fi radio available';;
-            esac;;
-        'Bluetooth settings') exec "$desktop" bluetooth;;
-        'Toggle Bluetooth')
-            case $(bluetooth_status) in
-                yes) timeout 5s bluetoothctl power off;;
-                no) timeout 5s bluetoothctl power on;;
-                *) fail 'No BlueZ controller available';;
-            esac;;
-        'Audio mixer') exec "$desktop" mixer;;
+        Wi-Fi) exec "$desktop" network;;
+        Bluetooth) exec "$desktop" bluetooth;;
+        Sound) exec "$desktop" audio;;
         Brightness) exec "$desktop" brightness;;
         'Power profile') exec "$desktop" power;;
         'Toggle keep awake') keep_awake;;
@@ -221,19 +208,63 @@ settings() {
 case ${1:-settings} in
     start) start;;
     launcher) exec "${launcher[@]}";;
-    settings) settings;;
+    panel)
+        shift
+        case ${1:-} in
+            launcher) exec "${launcher[@]}" --anchor top-left --x-margin 8 --y-margin 36 --keyboard-focus on-demand;;
+            settings|network|bluetooth|audio|brightness|power)
+                GRAPHITE_PANEL=1 exec "$desktop" "$1";;
+            *) exit 2;;
+        esac;;
+    settings)
+        if [[ -x $root/graphite/local/session ]]; then exec "$root/graphite/local/session" settings; fi
+        settings;;
     network)
-        if ! available nmtui || ! systemctl is-active --quiet NetworkManager; then
-            fail 'NetworkManager is unavailable or inactive'
-            exit 1
+        available nmcli || { fail 'NetworkManager is unavailable'; exit 1; }
+        exec python3 "$root/graphite/bin/wifi";;
+    wifi-connect|wifi-advanced)
+        if [[ $1 == wifi-connect ]]; then
+            shift
+            command=( "$desktop" wifi-auth "$@" )
+        else
+            available nmtui || { fail 'NetworkManager connection editor is unavailable'; exit 1; }
+            command=(nmtui)
         fi
-        exec kitty --config "$root/kitty/kitty.conf" --class graphite-network nmtui;;
-    bluetooth) launch blueman-manager;;
+        exec kitty --config "$root/kitty/kitty.conf" --class graphite-network --title 'Wi-Fi' \
+            -o remember_window_size=no -o background_opacity=1 -- "${command[@]}";;
+    wifi-auth)
+        [[ $# == 3 && $2 =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ && $3 =~ ^[[:alnum:]_.-]+$ ]] || exit 2
+        if LC_ALL=C nmcli --ask --wait 45 device wifi connect "$2" ifname "$3"; then
+            notice 'Wi-Fi connected'
+        else
+            printf '\nPress Enter to close.\n'
+            read -r
+        fi;;
+    bluetooth)
+        case $(bluetooth_status) in
+            yes) action='Turn Bluetooth off'; radio=off;;
+            no) action='Turn Bluetooth on'; radio=on;;
+            *) fail 'No Bluetooth controller available'; exit 1;;
+        esac
+        choice=$(choose Bluetooth "$action" 'Manage devices…') || exit 0
+        case $choice in
+            "$action") timeout 5s bluetoothctl power "$radio" || fail 'Could not change Bluetooth power';;
+            'Manage devices…') launch blueman-manager;;
+        esac;;
+    audio)
+        volume=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || { fail 'No default audio output'; exit 1; }
+        choice=$(choose "Sound · ${volume#Volume: }" 'Mute / unmute' 'Increase volume' 'Decrease volume' 'Open audio mixer…') || exit 0
+        case $choice in
+            'Mute / unmute') exec "$desktop" mute;;
+            'Increase volume') exec "$desktop" volume-up;;
+            'Decrease volume') exec "$desktop" volume-down;;
+            'Open audio mixer…') exec "$desktop" mixer;;
+        esac;;
     system-settings)
         if available systemsettings; then exec systemsettings; fi
         settings;;
     mixer) first pwvucontrol pavucontrol;;
-    terminal) terminal;;
+    terminal) shift; terminal "$@";;
     shell)
         shift
         if (($#)); then exec "$@"; fi
@@ -276,7 +307,8 @@ case ${1:-settings} in
     power)
         mapfile -t profiles < <(profile_names)
         (("${#profiles[@]}")) || { fail 'No power profiles available'; exit 1; }
-        choice=$(choose Power "${profiles[@]}") || exit 0
+        current=$(timeout 3s powerprofilesctl get 2>/dev/null || printf unknown)
+        choice=$(choose "Power: $current" "${profiles[@]}") || exit 0
         set_profile "$choice";;
     profile) set_profile "${2:?}";;
     volume-up) wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 2%+;;
@@ -315,7 +347,7 @@ case ${1:-settings} in
            if .modmask%2==1 then "Shift" else empty end,
            (if .key=="" then ("code:" + (.keycode|tostring)) else .key end)] as $keys |
            ($keys | join("+")) + "  —  " + .description' |
-          sort -u | "${launcher[@]}" --dmenu --width 85 --lines 16 --prompt 'Shortcuts: ' >/dev/null;;
+          sort -u | "${launcher[@]}" --dmenu --width 70 --lines 13 --prompt 'Shortcuts: ' >/dev/null;;
     keyboard)
         if available wvkbd-mobintl; then exec wvkbd-mobintl; fi
         launch squeekboard;;
@@ -344,7 +376,7 @@ case ${1:-settings} in
     clipboard-wipe)
         if confirm 'Clear clipboard history?'; then history wipe; fi;;
     clipboard)
-        entry=$(history list | "${launcher[@]}" --dmenu --only-match --width 70 --prompt 'Clipboard: ') || exit 0
+        entry=$(history list | "${launcher[@]}" --dmenu --only-match --width 58 --prompt 'Clipboard: ') || exit 0
         [[ -z $entry ]] || printf '%s\n' "$entry" | history decode | wl-copy;;
     emoji)
         emoji=$(awk '/; fully-qualified/ {sub(/^.*# /, ""); print}' /usr/share/unicode/emoji/emoji-test.txt |
@@ -355,6 +387,14 @@ case ${1:-settings} in
         exec "$root/graphite/bin/capture" "$1";;
     wallpaper|random-wallpaper|clear-wallpaper) wallpaper "$1";;
     bar) bar toggle;;
+    bar-start) bar start;;
+    awake-toggle) keep_awake;;
+    awake-status)
+        if session_runtime && saved_process "$runtime/awake.pid" >/dev/null; then
+            printf '%s\n' on
+        else
+            printf '%s\n' off
+        fi;;
     reload)
         bar reload
         bar_status=$?

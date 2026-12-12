@@ -3,7 +3,7 @@
 laptop                brightnessctl           Display backlight controls
 power                 power-profiles-daemon   powerprofilesctl, Waybar power profiles
 power                 python-gobject          Required by powerprofilesctl
-network               networkmanager          nmtui and nmcli for an existing NetworkManager setup
+network               networkmanager          nmcli and nmtui for Wi-Fi controls
 bluetooth             bluez                   Bluetooth service
 bluetooth             bluez-utils             bluetoothctl
 bluetooth             blueman                 blueman-manager

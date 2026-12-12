@@ -22,6 +22,7 @@
 !/config/graphite/bin/capture
 !/config/graphite/bin/desktop
 !/config/graphite/bin/session-lib
+!/config/graphite/bin/wifi
 !/docs/attribution.md
 !/docs/shortcuts.md
 !/docs/customization.md
@@ -40,3 +41,4 @@
 /.git/
 /.rice-git/
 /.test/
+/.private-audit-*/

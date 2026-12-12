@@ -254,7 +254,7 @@ class Deployment:
                     before = change["before"]
                     if actual == without_backup(before):
                         continue
-                    if actual is not None and actual != without_backup(change["after"]):
+                    if actual != without_backup(change["after"]):
                         raise ValueError("destination changed independently")
                     self.apply(path, actual, before)
                 except (OSError, ValueError) as error:

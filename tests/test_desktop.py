@@ -61,9 +61,29 @@ elif name == "trans":
     (root / "sent").write_bytes(sys.stdin.buffer.read())
     print("Translated text")
 elif name == "fuzzel":
+    if "--dmenu" not in args:
+        sys.exit(0)
     choices = sys.stdin.read().splitlines()
     wanted = os.environ.get("CHOOSE", "")
-    print(wanted if wanted in choices else choices[0])
+    if "Disconnect Wi-Fi? " in args:
+        wanted = os.environ.get("CHOOSE_CONFIRM", "Cancel")
+    (root / "menu").write_text("\n".join(choices))
+    if "--index" in args:
+        chosen = next((i for i, line in enumerate(choices) if wanted and line.startswith(wanted)), None)
+        if chosen is None:
+            sys.exit(1)
+        print(chosen)
+    else:
+        print(wanted if wanted in choices else choices[0])
+elif name == "nmcli":
+    if args[-2:] == ["radio", "wifi"]:
+        print(os.environ.get("WIFI_RADIO", "enabled"))
+    elif "list" in args:
+        print(r"*:" + r"Main:11\:22\:33\:44\:55\:66:79:WPA2:wlan0")
+        print(r":Cafe\: North\\hall:22\:33\:44\:55\:66\:77:55:WPA3:wlan0")
+        print(r":Cafe\: North\\hall:22\:33\:44\:55\:66\:88:28:WPA3:wlan0")
+        print(r":Cafe\: North\\hall:22\:33\:44\:55\:66\:99:90::wlan0")
+        print(r"::22\:33\:44\:55\:66\:00:50:WPA2:wlan0")
 elif name == "zenity":
     print(root / "wallpaper 'local'.png")
 elif name == "hyprpicker":
@@ -94,7 +114,9 @@ class DesktopTests(unittest.TestCase):
         runner.chmod(0o755)
         for command in ("hyprctl", "xdg-user-dir", "slurp", "grim", "wl-copy", "tesseract",
                         "trans", "fuzzel", "zenity", "awww", "hyprpicker", "notify-send",
-                        "wf-recorder", "systemctl", "hyprlock", "pactl"):
+                        "wf-recorder", "systemctl", "hyprlock", "pactl", "nmcli", "kitty",
+                        "dbus-update-activation-environment", "hyprpolkitagent", "mako",
+                        "hypridle", "wl-paste"):
             (commands / command).symlink_to(runner)
         self.env = {
             "HOME": str(self.root),
@@ -111,6 +133,15 @@ class DesktopTests(unittest.TestCase):
 
     def calls(self):
         return [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
+
+    def test_start_imports_wayland_before_starting_one_managed_auth_agent(self):
+        self.run_action("start", WAYLAND_DISPLAY="wayland-test")
+        self.run_action("start", WAYLAND_DISPLAY="wayland-test")
+        calls = [call for call in self.calls()
+                 if call[0] in ("dbus-update-activation-environment", "systemctl", "hyprpolkitagent")]
+        environment, agent = calls
+        self.assertEqual(environment[:3], ["dbus-update-activation-environment", "--systemd", "WAYLAND_DISPLAY"])
+        self.assertEqual(agent, ["systemctl", "--user", "start", "hyprpolkitagent.service"])
 
     def test_screenshot_copies_and_saves_to_xdg_path(self):
         self.run_action("screenshot-save")
@@ -196,3 +227,37 @@ class DesktopTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("did not confirm the screen lock", result.stderr)
         self.assertNotIn(["systemctl", "suspend"], self.calls())
+
+    def test_terminal_uses_a_separate_opaque_instance_group(self):
+        self.run_action("terminal")
+        kitty, = self.calls()
+        self.assertIn("graphite-opaque-test-instance", kitty)
+        self.assertIn("background_opacity=1", kitty)
+        self.assertIn("dynamic_background_opacity=no", kitty)
+
+    def test_panel_wifi_lists_cached_networks_and_selects_access_point_by_index(self):
+        subprocess.run([self.desktop, "panel", "network"], env={**self.env, "CHOOSE": r"Cafe: North\hall  ·  55%"},
+                       check=True, timeout=8)
+        calls = self.calls()
+        scan, = [call for call in calls if "list" in call]
+        self.assertEqual(scan[-2:], ["--rescan", "no"])
+        chooser, = [call for call in calls if call[0] == "fuzzel"]
+        self.assertIn("top-right", chooser)
+        self.assertIn("on-demand", chooser)
+        connect, = [call for call in calls if "connect" in call]
+        self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
+        rows = (self.root / "menu").read_text().splitlines()
+        self.assertTrue(rows[0].startswith("Connected · Main"))
+        self.assertFalse(any("28%" in row for row in rows))
+        self.assertTrue(any("90%  ·  Open" in row for row in rows))
+
+    def test_wifi_cancel_is_passive_and_enabling_works_without_scan(self):
+        self.run_action("network", CHOOSE="Connected")
+        self.assertFalse(any("connect" in call for call in self.calls()))
+        (self.root / "calls").unlink()
+        self.run_action("network", CHOOSE="Turn Wi-Fi off")
+        self.assertFalse(any(call[-3:] == ["radio", "wifi", "off"] for call in self.calls()))
+        (self.root / "calls").unlink()
+        self.run_action("network", WIFI_RADIO="disabled", CHOOSE="Turn Wi-Fi on")
+        self.assertFalse(any("--rescan" in call for call in self.calls()))
+        self.assertIn(["nmcli", "--wait", "5", "radio", "wifi", "on"], self.calls())

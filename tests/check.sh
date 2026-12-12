@@ -17,11 +17,25 @@ export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$scope/runtime/no-system-bus"
 export PYTHONDONTWRITEBYTECODE=1
 export PATH=/usr/bin:/bin
 
+if command -v git >/dev/null && [[ $(git rev-parse --show-toplevel 2>/dev/null) == "$root" ]]; then
+    tracked=$(git ls-files | LC_ALL=C sort)
+    if [[ $tracked != "$(LC_ALL=C sort publication.txt)" ]]; then
+        printf '%s\n' 'Tracked files differ from publication.txt.' >&2
+        exit 1
+    fi
+fi
+
 for file in install.sh uninstall.sh config/graphite/bin/{capture,desktop,session-lib}; do
     bash -n "$file"
 done
 shellcheck -x -s bash install.sh uninstall.sh config/graphite/bin/{capture,desktop,session-lib}
 zsh -n config/graphite/zsh/.zshrc
+python3 - <<'PYTHON'
+from pathlib import Path
+
+path = Path("config/graphite/bin/wifi")
+compile(path.read_bytes(), str(path), "exec")
+PYTHON
 python3 -m unittest discover -s tests -v
 
 ./install.sh --skip-packages
@@ -57,7 +71,30 @@ entries=$(cliphist -config-path /dev/null -db-path "$db" list)
 [[ $(stat -c %a "$db") == 600 ]]
 
 fuzzel --config "$XDG_CONFIG_HOME/fuzzel/fuzzel.ini" --check-config
-kitty +runpy 'from kitty.config import load_config; import sys; errors = []; load_config(sys.argv[1], accumulate_bad_lines=errors); print(*errors, sep="\n"); sys.exit(bool(errors))' "$XDG_CONFIG_HOME/kitty/kitty.conf"
+python3 - "$XDG_CONFIG_HOME/fuzzel/fuzzel.ini" "$XDG_CONFIG_HOME/mako/config" <<'PYTHON'
+from configparser import ConfigParser
+from pathlib import Path
+import sys
+
+fuzzel = ConfigParser(interpolation=None)
+fuzzel.read(sys.argv[1])
+assert all(len(color) == 8 and color.endswith("ff") for color in fuzzel["colors"].values())
+assert fuzzel["border"]["radius"] == "0" and fuzzel["border"]["width"] == "1"
+mako = Path(sys.argv[2]).read_text().splitlines()
+assert all(line.endswith("ff") for line in mako if "-color=#" in line)
+assert "border-radius=0" in mako and "border-size=1" in mako
+PYTHON
+kitty +runpy 'from kitty.config import load_config
+import sys
+errors = []
+options = load_config(sys.argv[1], accumulate_bad_lines=errors)
+print(*errors, sep="\n")
+assert not errors
+assert options.background_opacity == 1
+assert not options.dynamic_background_opacity
+assert not options.transparent_background_colors' "$XDG_CONFIG_HOME/kitty/kitty.conf"
+grep -Fxq 'map ctrl+a launch --type=background --stdin-source=@screen_scrollback /usr/bin/wl-copy' \
+    "$XDG_CONFIG_HOME/kitty/kitty.conf"
 Hyprland --verify-config -c "$XDG_CONFIG_HOME/hypr/hyprland.lua"
 ./uninstall.sh
 printf '%s\n' 'Static and isolated checks passed.'

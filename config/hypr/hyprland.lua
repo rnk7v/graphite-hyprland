@@ -27,8 +27,8 @@ hl.config({
     },
     animations = { enabled = false },
     decoration = {
-        rounding = 0, active_opacity = 1, inactive_opacity = 1, dim_inactive = false,
-        dim_special = 0.2, blur = { enabled = false }, shadow = { enabled = false },
+        rounding = 0, active_opacity = 1, inactive_opacity = 1, fullscreen_opacity = 1,
+        dim_inactive = false, dim_special = 0, blur = { enabled = false }, shadow = { enabled = false },
     },
     dwindle = { preserve_split = true, smart_split = false, smart_resizing = false },
     input = {
@@ -48,19 +48,26 @@ hl.config({
         background_color = "rgba(131313ff)", disable_hyprland_logo = true,
         disable_splash_rendering = true, vrr = 0, mouse_move_enables_dpms = true,
         key_press_enables_dpms = true, on_focus_under_fullscreen = 2, focus_on_activate = true,
-        allow_session_lock_restore = true, session_lock_xray = true, initial_workspace_tracking = false,
+        allow_session_lock_restore = true, session_lock_xray = false, initial_workspace_tracking = false,
     },
     binds = { scroll_event_delay = 0, hide_special_on_workspace_change = true },
     cursor = { zoom_factor = 1, zoom_disable_aa = true, hotspot_padding = 1 },
     xwayland = { force_zero_scaling = true },
 })
 
-hl.window_rule({ name = "graphite-opacity", match = { class = ".*" },
-    opacity = "0.90 override 0.90 override 1.0 override" })
-hl.window_rule({ name = "graphite-fullscreen", match = { fullscreen = true },
-    opacity = "1.0 override 1.0 override 1.0 override" })
+-- Leave the compositor at full opacity before and after application IDs arrive.
+-- Kitty top-level surfaces are always opaque, including during cell color changes.
+hl.window_rule({ name = "graphite-terminal-surface", match = {
+    initial_class = "^(kitty|graphite-dropterm|graphite-network)$",
+}, force_rgbx = true })
+hl.window_rule({ name = "graphite-network-dialog", match = {
+    initial_class = "^graphite-network$",
+}, float = true, center = true, size = {"(monitor_w*0.60)", "(monitor_h*0.60)"} })
+hl.window_rule({ name = "graphite-device-dialogs", match = {
+    initial_class = "^(blueman-manager|pavucontrol|org\\.pulseaudio\\.pavucontrol|com\\.saivert\\.pwvucontrol)$",
+}, float = true, center = true, size = {"(monitor_w*0.48)", "(monitor_h*0.55)"} })
 hl.window_rule({ name = "graphite-pinned", match = { pin = 1 },
-    border_color = "rgba(ffffffaa) rgba(ffffff77)" })
+    border_color = "rgba(aaaaaaff) rgba(777777ff)" })
 hl.window_rule({ name = "graphite-dialog", match = {
     title = "^(Open File|Open Folder|Save As|Save File|Choose Files|Select a File|File Upload|Choose static wallpaper).*",
 }, float = true, center = true })

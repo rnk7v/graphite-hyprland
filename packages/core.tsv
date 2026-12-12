@@ -14,7 +14,7 @@ python                python3
 hyprland              start-hyprland Hyprland hyprctl
 hypridle              hypridle
 hyprlock              hyprlock
-hyprpolkitagent       /usr/lib/hyprpolkitagent/hyprpolkitagent
+hyprpolkitagent       hyprpolkitagent.service (systemd user agent)
 xdg-desktop-portal-hyprland  Wayland screen sharing portal
 xdg-desktop-portal-gtk       File chooser portal
 xdg-utils             xdg-open

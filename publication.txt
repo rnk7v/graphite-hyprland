@@ -5,6 +5,7 @@ config/fuzzel/fuzzel.ini
 config/graphite/bin/capture
 config/graphite/bin/desktop
 config/graphite/bin/session-lib
+config/graphite/bin/wifi
 config/graphite/zsh/.zshrc
 config/hypr/graphite/bindings.lua
 config/hypr/graphite/desktop.lua
