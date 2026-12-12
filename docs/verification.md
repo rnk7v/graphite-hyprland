@@ -2,7 +2,7 @@
 
 ## Release candidate status
 
-The uploaded Ultra implementation reported 39 passing static/isolated tests before its last two edits. A subsequent independent Debian run passed 21 desktop-logic tests unchanged and 18 installer tests in a separate fixture with the Arch/pacman platform guard simulated. The production guard is unchanged. Bash, Python and Waybar JSON syntax and the publication allowlist were also checked. The native Arch check suite is required before publishing this candidate. The disposable VM booted during development, but full graphical acceptance was interrupted and is not claimed. This candidate is not a stable release.
+The uploaded Ultra implementation reported 39 passing static/isolated tests before its last two edits. A subsequent independent Debian run passed 21 desktop-logic tests unchanged and 18 installer tests in a separate fixture with the Arch/pacman platform guard simulated. The production guard is unchanged. Bash, Python and Waybar JSON syntax and the publication allowlist were also checked. The rc.1 publication subsequently passed all 39 native Arch automated tests and configuration checks. The follow-up development branch changes have not yet passed a fresh native Arch run; run the suite before tagging another candidate. The disposable VM booted during development, but full graphical acceptance was interrupted and is not claimed. This candidate is not a stable release.
 
 Run `./tests/check.sh` as a regular user on Arch with the core packages, `git`, `lua`, and `shellcheck` installed. It uses a disposable XDG tree and supplies test processes in place of capture, display, and power commands.
 
@@ -29,7 +29,7 @@ git rev-parse HEAD
 start-hyprland
 ```
 
-1. Run `hyprctl configerrors` and open a terminal and Thunar. Check opaque surfaces, square corners, instant transitions, 1 px borders, 2 px inner gaps, and the absence of outer gaps. Check Foot's paste and full-scrollback keys, launch an app from Fuzzel, and test the file manager through both a directory and a FileManager1 request.
+1. Run `hyprctl configerrors` and open a terminal and Thunar. Check opaque surfaces, square corners, instant transitions, 1 px borders, zero inner and outer gaps on regular workspaces. Check Foot's paste, Ctrl+A and alternate full-scrollback keys, and Ctrl+Enter in the fallback shell. If installed, open both optional visualizers, close them and confirm the original shell remains available. Check display-specific margins and CMatrix resizing. Then launch an app from Fuzzel, and test the file manager through both a directory and a FileManager1 request.
 2. Exercise **Super+J** with either Super key and both release orders. Check **Super+Shift+J** pin and unpin, and release Super+J while pinned. Restart Waybar through **Super+Ctrl+R** and confirm a pinned bar is restored and a hidden bar stays hidden. Terminate only the session's recorded Waybar process and use the shortcut to verify recovery. Check the panel menus where the VM exposes supported devices.
 3. Send a Mako notification and check one Mako and one Hyprpolkitagent process. Log out from the session menu. Check the Graphite user units stop, then start a second native session and check they return.
 4. Copy two test strings and restore the first with **Super+V**. Save a screenshot, capture a frozen region, OCR test text, record to a file, and check selected wallpaper persistence. Verify screen sharing with a portal client.
