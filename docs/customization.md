@@ -27,7 +27,7 @@ Graphite requests Bibata Modern Classic at 20 px by default. Install the Xcursor
 
 ## App configuration and data
 
-Mako, Waybar, Hypridle, Hyprlock, Fuzzel, and Foot each have a standard XDG configuration file. The installer checks managed files for edits before replacing or restoring them. Keep a copy of any edits or carry them in your own checkout. For Hyprland-specific settings use `local.lua` so upgrades can apply directly. Graphite’s Foot shortcuts use your existing Zsh startup file if present, or the Graphite fallback with history, completion and a compact Git prompt. Your login shell is unchanged. Ctrl+F searches scrollback; Ctrl+Shift+Alt+C copies the available scrollback. Open a new Foot window after changing its configuration.
+Mako, Waybar, Hypridle, Hyprlock, Fuzzel, and Foot each have a standard XDG configuration file. The installer checks managed files for edits before replacing or restoring them. Keep a copy of any edits or carry them in your own checkout. For Hyprland-specific settings use `local.lua` so upgrades can apply directly. Graphite’s Foot shortcuts use your existing Zsh startup file if present, or the Graphite fallback with history, completion and a compact Git prompt. Your login shell is unchanged. Ctrl+F searches scrollback; Ctrl+A or Ctrl+Shift+Alt+C copies the available scrollback. Home moves to the beginning of the shell line. Open a new Foot window after changing its configuration.
 
 The Wi-Fi control uses NetworkManager and opens from Waybar or **Super+O**. It shows the current connection first, lists nearby networks from NetworkManager's cache, and offers a manual refresh. If a protected network needs credentials and no desktop secret agent is available, retry with the terminal password prompt. **Saved and hidden networks** opens NetworkManager's full editor.
 
@@ -38,3 +38,7 @@ Screenshots and recordings go into `Screenshots` and `Recordings` under your XDG
 ```
 
 Suspend defaults to 15 minutes of inactivity, after locking at five minutes and turning displays off at ten. **Toggle keep awake** in quick settings applies an idle inhibitor for the session. The suspend shortcut waits for Hyprland to confirm the lock before asking systemd to sleep.
+
+## Optional visualizers and keyboard behavior
+
+Install the `visualizers` package group for CAVA and CMatrix. The Graphite fallback Zsh supplies `cava` and `cm` fullscreen launchers when those programs are installed. Both leave the originating shell intact. CAVA uses its own configuration; no personal CAVA colors or audio configuration are bundled. The launchers remove Foot padding and default to 20px line height and 1px letter spacing, which worked on the reference 1920×1080 display. On other displays, set `GRAPHITE_VISUALIZER_LINE_HEIGHT` and `GRAPHITE_VISUALIZER_LETTER_SPACING` as needed; exact edge coverage is not guaranteed. CMatrix may need restarting after resizing. Users with their own Zsh startup file can selectively copy the functions and bindings from `config/graphite/zsh/.zshrc`. The fallback shell binds Ctrl+Enter to accept-line and ignores four otherwise unused Ctrl+punctuation sequences without changing other terminal applications.
