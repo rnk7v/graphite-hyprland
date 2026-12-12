@@ -86,3 +86,15 @@ The `apps` package group provides Thunar, Firefox, Mousepad, and Nano. Bindings 
 | Super+Shift+Alt+mouse button 276 / 275 | Next / previous track |
 | Brightness raise/lower keys | Change display backlight by 5% |
 | Super+F10 / F11 / F12 | Power saver / balanced / performance when supported |
+
+## Terminal shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+A | Copy the entire available terminal scrollback |
+| Ctrl+C | Copy selection or interrupt |
+| Ctrl+V | Paste from clipboard |
+| Ctrl+F | Search terminal scrollback |
+
+Ctrl+A replaces the traditional beginning-of-line shortcut.
+Review copied output before sharing it, as it may contain sensitive information.
