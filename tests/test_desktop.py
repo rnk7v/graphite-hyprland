@@ -3,6 +3,7 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import tempfile
@@ -30,6 +31,16 @@ with (root / "calls").open("a") as calls:
 if name == "hyprctl":
     if args == ["-j", "locked"]:
         print(json.dumps({"locked": (root / "locked").exists()}))
+    elif args == ["-j", "getoption", "input:follow_mouse"]:
+        value_file = root / "follow_mouse"
+        value = int(value_file.read_text() if value_file.exists() else os.environ.get("FOLLOW_MOUSE", "1"))
+        print(json.dumps({"option": "input:follow_mouse", "int": value, "set": True}))
+    elif len(args) == 2 and args[0] == "eval":
+        match = re.search(r"follow_mouse\\s*=\\s*([0-3])", args[1])
+        if not match:
+            sys.exit(1)
+        (root / "follow_mouse").write_text(match.group(1))
+        print("ok")
     else:
         print('{"monitor": "External Output"}')
 elif name == "hyprlock":
@@ -356,6 +367,11 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(chooser[chooser.index("--y-margin") + 1], "30")
         self.assertEqual(chooser[chooser.index("--width") + 1], "40")
         self.assertIn("--horizontal-pad", chooser)
+        self.assertEqual((self.root / "follow_mouse").read_text(), "1")
+        focus_calls = [call for call in calls if call[0] == "hyprctl" and call[1:2] == ["eval"]]
+        self.assertEqual(len(focus_calls), 2)
+        self.assertIn("follow_mouse = 2", focus_calls[0][2])
+        self.assertIn("follow_mouse = 1", focus_calls[1][2])
         connect, = [call for call in calls if "connect" in call]
         self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
         rows = (self.root / "menu").read_text().splitlines()
@@ -382,6 +398,7 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(process.wait(timeout=5), 0)
             self.assertFalse(Path(f"/proc/{fuzzel_pid}").exists())
             self.assertFalse(pid_file.exists())
+            self.assertEqual((self.root / "follow_mouse").read_text(), "1")
         finally:
             if process.poll() is None:
                 process.terminate()
