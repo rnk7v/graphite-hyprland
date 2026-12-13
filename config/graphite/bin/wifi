@@ -6,9 +6,11 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import signal
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -42,32 +44,83 @@ def panel_runtime():
     return runtime
 
 
-def follow_mouse_value():
+def hyprctl_json(*args):
     result = subprocess.run(
-        ["hyprctl", "-j", "getoption", "input:follow_mouse"],
-        capture_output=True, text=True, timeout=2,
+        ["hyprctl", "-j", *args], capture_output=True, text=True, timeout=2,
     )
     if result.returncode:
-        raise OSError(f"Could not read Hyprland follow_mouse: {result.stderr.strip()}")
-    try:
-        value = json.loads(result.stdout)["int"]
-    except (json.JSONDecodeError, KeyError, TypeError) as error:
-        raise OSError("Hyprland returned an invalid follow_mouse value") from error
-    if type(value) is not int or value not in (0, 1, 2, 3):
-        raise OSError("Hyprland returned an unsupported follow_mouse value")
-    return value
+        raise OSError(f"Hyprland query failed: {result.stderr.strip()}")
+    return json.loads(result.stdout)
 
 
-def set_follow_mouse(value):
-    expression = f"hl.config({{ input = {{ follow_mouse = {value} }} }})"
+def hyprland_eval(expression):
     result = subprocess.run(
-        ["hyprctl", "eval", expression],
-        capture_output=True, text=True, timeout=2,
+        ["hyprctl", "eval", expression], capture_output=True, text=True, timeout=2,
     )
     if result.returncode or "error:" in result.stdout.lower():
-        raise OSError(f"Could not set Hyprland follow_mouse: {result.stdout.strip()}")
-    if follow_mouse_value() != value:
-        raise OSError("Hyprland did not apply the temporary follow_mouse setting")
+        raise OSError(f"Hyprland action failed: {result.stdout.strip()}")
+
+
+def install_dismiss_binding():
+    command = f"python3 {shlex.quote(str(Path(__file__).resolve()))} --dismiss"
+    expression = (
+        '_G.graphiteWifiDismissBind = hl.bind("mouse:272", '
+        f'hl.dsp.exec_cmd({json.dumps(command)}), '
+        '{ non_consuming = true, description = "Dismiss Wi-Fi menu on outside click" })'
+    )
+    hyprland_eval(expression)
+
+
+def remove_dismiss_binding():
+    expression = (
+        "if _G.graphiteWifiDismissBind then "
+        "_G.graphiteWifiDismissBind:unbind(); "
+        "_G.graphiteWifiDismissBind = nil end"
+    )
+    hyprland_eval(expression)
+
+
+def dismiss_if_outside():
+    runtime = panel_runtime()
+    pid_path = runtime / "wifi-menu.pid"
+    try:
+        value = pid_path.read_text(encoding="ascii").strip()
+        if not value.isdecimal():
+            return 0
+        pid = int(value)
+        cursor = hyprctl_json("cursorpos")
+        layers = hyprctl_json("layers")
+        x, y = float(cursor["x"]), float(cursor["y"])
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return 0
+
+    def fuzzel_layers(node):
+        if isinstance(node, dict):
+            if node.get("namespace") == "graphite-wifi" and all(
+                key in node for key in ("x", "y", "w", "h")
+            ):
+                yield node
+            for child in node.values():
+                yield from fuzzel_layers(child)
+        elif isinstance(node, list):
+            for child in node:
+                yield from fuzzel_layers(child)
+
+    bounds = list(fuzzel_layers(layers))
+    if not bounds:
+        return 0
+    if any(
+        float(layer["x"]) <= x < float(layer["x"]) + float(layer["w"])
+        and float(layer["y"]) <= y < float(layer["y"]) + float(layer["h"])
+        for layer in bounds
+    ):
+        return 0
+
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    return 0
 
 
 def panel_select(command, entries):
@@ -102,12 +155,10 @@ def panel_select(command, entries):
         except FileNotFoundError:
             pass
 
-        original_follow_mouse = follow_mouse_value()
+        binding_installed = False
         try:
-            # Keep keyboard focus on the menu while the pointer moves elsewhere.
-            # With follow_mouse=2, clicking another window transfers keyboard focus
-            # and Fuzzel's normal on-demand focus-loss behavior dismisses the menu.
-            set_follow_mouse(2)
+            install_dismiss_binding()
+            binding_installed = True
             process = subprocess.Popen(
                 command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, text=True,
@@ -127,12 +178,13 @@ def panel_select(command, entries):
             index = int(stdout)
             return index if index < len(entries) else None
         finally:
-            try:
-                set_follow_mouse(original_follow_mouse)
-            finally:
-                # Let a second Waybar click observe the held toggle lock even if
-                # Fuzzel dismissed itself on the focus-changing click.
-                time.sleep(0.25)
+            if binding_installed:
+                try:
+                    remove_dismiss_binding()
+                except OSError as error:
+                    print(f"Graphite Wi-Fi: could not remove outside-click binding: {error}", file=sys.stderr)
+            # Let a second Waybar click observe the held toggle lock.
+            time.sleep(0.25)
     finally:
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
         os.close(lock_fd)
@@ -151,7 +203,8 @@ def select(prompt, entries):
         command += [
             "--anchor", "top-right", "--x-margin", "8", "--y-margin", "30",
             "--horizontal-pad", "10", "--vertical-pad", "6", "--inner-pad", "4",
-            "--keyboard-focus", "on-demand",
+            "--namespace", "graphite-wifi",
+            "--keyboard-focus", "on-demand", "--no-exit-on-keyboard-focus-loss",
         ]
         return panel_select(command, entries)
 
@@ -256,6 +309,8 @@ def manage():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--dismiss"]:
+        raise SystemExit(dismiss_if_outside())
     try:
         raise SystemExit(manage())
     except (OSError, subprocess.TimeoutExpired) as error:
