@@ -85,6 +85,9 @@ elif name == "fuzzel":
     if "Disconnect Wi-Fi? " in args:
         wanted = os.environ.get("CHOOSE_CONFIRM", "Cancel")
     (root / "menu").write_text("\n".join(choices))
+    if os.environ.get("BLOCK_FUZZEL"):
+        (root / "fuzzel-pid").write_text(str(os.getpid()))
+        signal.pause()
     if "--index" in args:
         chosen = next((i for i, line in enumerate(choices) if wanted and line.startswith(wanted)), None)
         if chosen is None:
@@ -349,13 +352,43 @@ class DesktopTests(unittest.TestCase):
         chooser, = [call for call in calls if call[0] == "fuzzel"]
         self.assertIn("top-right", chooser)
         self.assertIn("on-demand", chooser)
-        self.assertIn("--no-exit-on-keyboard-focus-loss", chooser)
+        self.assertNotIn("--no-exit-on-keyboard-focus-loss", chooser)
+        self.assertEqual(chooser[chooser.index("--y-margin") + 1], "30")
+        self.assertEqual(chooser[chooser.index("--width") + 1], "40")
+        self.assertIn("--horizontal-pad", chooser)
         connect, = [call for call in calls if "connect" in call]
         self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
         rows = (self.root / "menu").read_text().splitlines()
         self.assertTrue(rows[0].startswith("Connected · Main"))
         self.assertFalse(any("28%" in row for row in rows))
         self.assertTrue(any("90%  ·  Open" in row for row in rows))
+
+    def test_panel_wifi_button_toggles_open_menu_closed(self):
+        env = {**self.env, "BLOCK_FUZZEL": "1"}
+        process = subprocess.Popen([self.desktop, "panel", "network"], env=env, start_new_session=True)
+        try:
+            runtime = self.root / "graphite-test-instance"
+            pid_file = runtime / "wifi-menu.pid"
+            fake_pid_file = self.root / "fuzzel-pid"
+            for _ in range(100):
+                if pid_file.exists() and fake_pid_file.exists():
+                    break
+                time.sleep(0.025)
+            else:
+                self.fail("Wi-Fi menu did not start")
+
+            fuzzel_pid = int(pid_file.read_text())
+            subprocess.run([self.desktop, "panel", "network"], env=env, check=True, timeout=5)
+            self.assertEqual(process.wait(timeout=5), 0)
+            self.assertFalse(Path(f"/proc/{fuzzel_pid}").exists())
+            self.assertFalse(pid_file.exists())
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
 
     def test_wifi_cancel_is_passive_and_enabling_works_without_scan(self):
         self.run_action("network", CHOOSE="Connected")
