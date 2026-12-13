@@ -64,9 +64,11 @@ def hyprland_eval(expression):
 def install_dismiss_binding():
     command = f"python3 {shlex.quote(str(Path(__file__).resolve()))} --dismiss"
     expression = (
+        'if not _G.graphiteWifiDismissBind then '
         '_G.graphiteWifiDismissBind = hl.bind("mouse:272", '
         f'hl.dsp.exec_cmd({json.dumps(command)}), '
-        '{ non_consuming = true, description = "Dismiss Wi-Fi menu on outside click" })'
+        '{ non_consuming = true, description = "Dismiss Wi-Fi menu on outside click" }) '
+        'end; _G.graphiteWifiDismissBind:set_enabled(true)'
     )
     hyprland_eval(expression)
 
@@ -74,8 +76,7 @@ def install_dismiss_binding():
 def remove_dismiss_binding():
     expression = (
         "if _G.graphiteWifiDismissBind then "
-        "_G.graphiteWifiDismissBind:unbind(); "
-        "_G.graphiteWifiDismissBind = nil end"
+        "_G.graphiteWifiDismissBind:set_enabled(false) end"
     )
     hyprland_eval(expression)
 
