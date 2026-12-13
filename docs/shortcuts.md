@@ -38,13 +38,12 @@ The number row, raw number-row keycodes, and keypad are available for workspace 
 | Shortcut | Action |
 | --- | --- |
 | Super+A | Fuzzel application launcher |
-| Hold Super+J | Peek at Waybar until J or the last held Super key is released |
-| Super+Shift+J | Pin or unpin Waybar |
+| Super+J | Toggle Waybar |
 | Super+G or Super+Alt+A | Quick settings |
 | Super+N | Notification history, dismissal, and Do Not Disturb |
 | Super+M / Ctrl+Super+V | Media menu / audio mixer |
 | Super+B / Super+O | Bluetooth / NetworkManager text UI when available |
-| Super+I / Super+K | System settings / optional on-screen keyboard |
+| Super+I | System settings, if installed |
 | Super+L / Super+Shift+L | Lock / suspend |
 | Ctrl+Alt+Delete | Lock, suspend, log out, reboot, or shut down |
 | Ctrl+Super+Shift+Alt+Delete | Confirm shutdown |
@@ -55,7 +54,6 @@ The number row, raw number-row keycodes, and keypad are available for workspace 
 | Super+E / Super+W | File manager / browser |
 | Super+C / Super+X | Code editor / text editor |
 | Ctrl+Shift+Escape | Processes in Foot |
-| Ctrl+Super+Shift+Alt+W | Office suite, if installed |
 
 Foot and Thunar are core packages. The `apps` group adds Firefox, Micro, Mousepad, imv, and supplemental fonts. Bindings for other applications use an installed command if available and can be customized locally.
 

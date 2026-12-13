@@ -263,29 +263,19 @@ restore_clipboard() (
 )
 
 settings() {
-    local choice network bluetooth volume bright profile awake
-    network=$(LC_ALL=C timeout 2s nmcli radio wifi 2>/dev/null) || network=unavailable
-    bluetooth=$(bluetooth_status) || bluetooth=unavailable
-    volume=$(timeout 2s wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || volume=unavailable
-    bright=$(brightnessctl -c backlight -m 2>/dev/null | cut -d, -f4)
-    profile=$(timeout 2s powerprofilesctl get 2>/dev/null) || profile=unavailable
-    awake=$("$desktop" awake-status 2>/dev/null) || awake=off
-    choice=$(choose Settings "Wi-Fi ($network)" "Bluetooth (${bluetooth:-unavailable})" \
-        "Sound (${volume#Volume: })" "Brightness (${bright:-unavailable})" "Power profile ($profile)" \
-        "Keep awake ($awake)" 'Media controls' 'Notifications' 'System settings' 'Keyboard shortcuts' \
+    local choice
+    choice=$(choose Settings 'Wi-Fi' 'Bluetooth' 'Sound' 'Brightness' 'Power profile' \
+        'Toggle keep awake' 'Media controls' 'Notifications' 'Keyboard shortcuts' \
         'Change wallpaper' 'Solid background' 'Session / power') || return 0
     case $choice in
-        'Wi-Fi ('*) exec "$desktop" network;;
-        'Bluetooth ('*) exec "$desktop" bluetooth;;
-        'Sound ('*) exec "$desktop" audio;;
-        'Brightness ('*) exec "$desktop" brightness;;
-        'Power profile ('*) exec "$desktop" power;;
-        'Keep awake ('*) keep_awake;;
+        Wi-Fi) exec "$desktop" network;;
+        Bluetooth) exec "$desktop" bluetooth;;
+        Sound) exec "$desktop" audio;;
+        Brightness) exec "$desktop" brightness;;
+        'Power profile') exec "$desktop" power;;
+        'Toggle keep awake') keep_awake;;
         'Media controls') exec "$desktop" media;;
         Notifications) exec "$desktop" notifications;;
-        'System settings')
-            if available systemsettings; then exec systemsettings; fi
-            fail 'No system settings application installed';;
         'Keyboard shortcuts') exec "$desktop" keys;;
         'Change wallpaper') exec "$desktop" wallpaper;;
         'Solid background') exec "$desktop" clear-wallpaper;;
@@ -304,7 +294,9 @@ case ${1:-settings} in
                 GRAPHITE_PANEL=1 exec "$desktop" "$1";;
             *) exit 2;;
         esac;;
-    settings) settings;;
+    settings)
+        if [[ -x $root/graphite/local/session ]]; then exec "$root/graphite/local/session" settings; fi
+        settings;;
     network)
         available nmcli || { fail 'NetworkManager is unavailable'; exit 1; }
         exec python3 "$root/graphite/bin/wifi";;

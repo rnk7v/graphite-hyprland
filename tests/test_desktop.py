@@ -31,6 +31,25 @@ with (root / "calls").open("a") as calls:
 if name == "hyprctl":
     if args == ["-j", "locked"]:
         print(json.dumps({"locked": (root / "locked").exists()}))
+    elif args == ["-j", "cursorpos"]:
+        print(json.dumps({
+            "x": int(os.environ.get("CURSOR_X", "50")),
+            "y": int(os.environ.get("CURSOR_Y", "50")),
+        }))
+    elif args == ["-j", "layers"]:
+        print(json.dumps({
+            "eDP-1": {"levels": {"3": [{
+                "namespace": "graphite-wifi", "x": 10, "y": 10, "w": 240, "h": 300,
+            }]}}
+        }))
+    elif len(args) == 2 and args[0] == "eval":
+        if "graphiteWifiDismissBind = hl.bind" in args[1] and "set_enabled(true)" in args[1]:
+            (root / "dismiss-bind").write_text("1")
+        elif "graphiteWifiDismissBind:set_enabled(false)" in args[1]:
+            (root / "dismiss-bind").write_text("0")
+        else:
+            sys.exit(1)
+        print("ok")
     elif args == ["dispatch", "hl.dsp.exit()"]:
         print("rejected" if os.environ.get("REJECT_LOGOUT") else "ok")
     else:
@@ -88,6 +107,9 @@ elif name == "fuzzel":
     if "Disconnect Wi-Fi? " in args or "Log out?: " in args:
         wanted = os.environ.get("CHOOSE_CONFIRM", "Cancel")
     (root / "menu").write_text("\n".join(choices))
+    if os.environ.get("BLOCK_FUZZEL"):
+        (root / "fuzzel-pid").write_text(str(os.getpid()))
+        signal.pause()
     if "--index" in args:
         chosen = next((i for i, line in enumerate(choices) if wanted and line.startswith(wanted)), None)
         if chosen is None:
@@ -427,12 +449,74 @@ class DesktopTests(unittest.TestCase):
         chooser, = [call for call in calls if call[0] == "fuzzel"]
         self.assertIn("top-right", chooser)
         self.assertIn("on-demand", chooser)
+        self.assertIn("--no-exit-on-keyboard-focus-loss", chooser)
+        self.assertIn("graphite-wifi", chooser)
+        self.assertEqual(chooser[chooser.index("--y-margin") + 1], "30")
+        self.assertEqual(chooser[chooser.index("--width") + 1], "40")
+        self.assertIn("--horizontal-pad", chooser)
+        self.assertEqual((self.root / "dismiss-bind").read_text(), "0")
+        bind_calls = [call for call in calls if call[0] == "hyprctl" and call[1:2] == ["eval"]]
+        self.assertEqual(len(bind_calls), 2)
+        self.assertIn("non_consuming = true", bind_calls[0][2])
+        self.assertIn("graphiteWifiDismissBind:set_enabled(false)", bind_calls[1][2])
         connect, = [call for call in calls if "connect" in call]
         self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
         rows = (self.root / "menu").read_text().splitlines()
         self.assertTrue(rows[0].startswith("Connected · Main"))
         self.assertFalse(any("28%" in row for row in rows))
         self.assertTrue(any("90%  ·  Open" in row for row in rows))
+
+    def test_panel_wifi_button_toggles_open_menu_closed(self):
+        env = {**self.env, "BLOCK_FUZZEL": "1"}
+        process = subprocess.Popen([self.desktop, "panel", "network"], env=env, start_new_session=True)
+        try:
+            runtime = self.root / "graphite-test-instance"
+            pid_file = runtime / "wifi-menu.pid"
+            fake_pid_file = self.root / "fuzzel-pid"
+            for _ in range(100):
+                if pid_file.exists() and fake_pid_file.exists():
+                    break
+                time.sleep(0.025)
+            else:
+                self.fail("Wi-Fi menu did not start")
+
+            fuzzel_pid = int(pid_file.read_text())
+            subprocess.run([self.desktop, "panel", "network"], env=env, check=True, timeout=5)
+            self.assertEqual(process.wait(timeout=5), 0)
+            self.assertFalse(Path(f"/proc/{fuzzel_pid}").exists())
+            self.assertFalse(pid_file.exists())
+            self.assertEqual((self.root / "dismiss-bind").read_text(), "0")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait(timeout=5)
+
+    def test_wifi_outside_click_dismisses_but_inside_click_does_not(self):
+        runtime = self.root / "graphite-test-instance"
+        runtime.mkdir(mode=0o700)
+        sleeper = subprocess.Popen(["sleep", "30"])
+        try:
+            (runtime / "wifi-menu.pid").write_text(f"{sleeper.pid}\n")
+            inside = subprocess.run(
+                ["python3", self.desktop.parent / "wifi", "--dismiss"],
+                env={**self.env, "CURSOR_X": "50", "CURSOR_Y": "50"}, timeout=5,
+            )
+            self.assertEqual(inside.returncode, 0)
+            self.assertIsNone(sleeper.poll())
+
+            outside = subprocess.run(
+                ["python3", self.desktop.parent / "wifi", "--dismiss"],
+                env={**self.env, "CURSOR_X": "500", "CURSOR_Y": "500"}, timeout=5,
+            )
+            self.assertEqual(outside.returncode, 0)
+            self.assertEqual(sleeper.wait(timeout=5), -signal.SIGTERM)
+        finally:
+            if sleeper.poll() is None:
+                sleeper.terminate()
+                sleeper.wait(timeout=5)
 
     def test_wifi_cancel_is_passive_and_enabling_works_without_scan(self):
         self.run_action("network", CHOOSE="Connected")

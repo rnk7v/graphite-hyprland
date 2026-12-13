@@ -2,10 +2,12 @@
 [Desktop Entry]
 Type=Application
 Name=Micro
+GenericName=Text Editor
+Keywords=text;editor;syntax;terminal;
 Comment=Edit text files
 TryExec=/usr/bin/micro
 Exec=/usr/bin/foot -- /usr/bin/micro %F
 Terminal=false
 Icon=micro
 Categories=Utility;TextEditor;
-MimeType=text/plain;application/json;text/x-chdr;text/x-csrc;text/x-c++hdr;text/x-c++src;text/x-dsrc;text/x-pascal;text/x-perl;text/x-python;application/x-php;application/x-httpd-php3;application/x-httpd-php4;application/x-httpd-php5;application/xml;text/html;text/css;text/x-sql;text/x-diff;
+MimeType=text/plain;application/json;text/x-chdr;text/x-csrc;text/x-c++hdr;text/x-c++src;text/x-java;text/x-dsrc;text/x-pascal;text/x-perl;text/x-python;application/x-php;application/x-httpd-php3;application/x-httpd-php4;application/x-httpd-php5;application/xml;text/html;text/css;text/x-sql;text/x-diff;

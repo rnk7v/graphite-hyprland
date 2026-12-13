@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased follow-up
+## v2.0.0-rc.2 portable snapshot (validation pending)
+
+- Incorporate the Wi-Fi popup fixes: outside-click dismissal, toggle on second icon click, smaller popup and persistent focus behavior.
+- Use a simple Super+J Waybar toggle and lightweight quick settings, matching the reference laptop's controls.
+- Preserve the portable installer, session lifecycle and optional hardware setup; do not bundle personal files or automatically remove system packages.
 
 - Remove inner gaps on regular tiled workspaces; retain 1 px borders and the special workspace inset.
 - Restore Ctrl+A scrollback copying while keeping the alternate shortcut.

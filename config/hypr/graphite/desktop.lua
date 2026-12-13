@@ -17,10 +17,10 @@ return function(run)
         {"CTRL + SUPER + V", "mixer", "Audio mixer"},
         {"SUPER + N", "notifications", "Notification controls"},
         {"SUPER + Slash", "keys", "Keyboard shortcuts"},
-        {"SUPER + K", "keyboard", "On-screen keyboard"},
         {"SUPER + L", "lock", "Lock session"},
         {"SUPER + SHIFT + L", "suspend", "Suspend", true},
         {"CTRL + ALT + Delete", "session", "Session menu"},
+        {"SUPER + J", "bar", "Toggle status bar"},
         {"CTRL + SUPER + R", "reload", "Reload desktop widgets"},
         {"CTRL + SUPER + ALT + R", "reload-hyprland", "Reload Hyprland"},
         {"CTRL + SUPER + ALT + Slash", "edit-overrides", "Edit local bindings"},
@@ -69,45 +69,9 @@ return function(run)
         {"SUPER + C", "code", "Code editor"},
         {"SUPER + X", "edit", "Text editor"},
         {"CTRL + SHIFT + Escape", "processes", "Task manager"},
-        {"CTRL + SUPER + SHIFT + ALT + W", "office", "Office suite"},
         {"CTRL + SUPER + SHIFT + ALT + Delete", "poweroff", "Confirm shutdown"},
     }) do
         bind(table.unpack(row))
     end
 
-    local pinned, peeking = false, false
-    local left_super, right_super = false, false
-    local last_request = 0
-    local function sync_bar()
-        if not (os.getenv("WAYLAND_DISPLAY") and os.getenv("HYPRLAND_INSTANCE_SIGNATURE")) then return end
-        -- CPU time stays monotonic when Hyprland recreates its Lua state on reload.
-        last_request = math.max(last_request + 1, math.floor(os.clock() * 1000000))
-        local visibility = (pinned or peeking) and "show" or "hide"
-        hl.exec_cmd(run(("bar-request %d %s"):format(last_request, visibility)))
-    end
-    hl.bind("SUPER + J", function()
-        left_super, right_super = hl.is_key_down(133), hl.is_key_down(134)
-        peeking = true
-        sync_bar()
-    end, {description = "Hold to peek at status bar"})
-    hl.bind("SUPER + SHIFT + J", function()
-        pinned, peeking = not pinned, false
-        sync_bar()
-    end, {description = "Pin or unpin status bar"})
-    hl.on("input.keyboard.key", function(key, _, state)
-        if state == 2 then return end
-        if key == 133 then left_super = state == 1 end
-        if key == 134 then right_super = state == 1 end
-        local super_released = (key == 133 or key == 134) and not (left_super or right_super)
-        -- 44 is the XKB code for J on the default US layout. Match the bound
-        -- symbol as well so release still works with a local keyboard layout.
-        if peeking and state == 0 and (super_released or key == 44 or not hl.is_key_down("j")) then
-            peeking = false
-            sync_bar()
-        end
-    end)
-    hl.on("config.reloaded", function()
-        pinned, peeking = false, false
-        sync_bar()
-    end)
 end
