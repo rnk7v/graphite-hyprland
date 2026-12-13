@@ -3,6 +3,7 @@
 
 import csv
 import fcntl
+import json
 import os
 import re
 import signal
@@ -41,6 +42,34 @@ def panel_runtime():
     return runtime
 
 
+def follow_mouse_value():
+    result = subprocess.run(
+        ["hyprctl", "-j", "getoption", "input:follow_mouse"],
+        capture_output=True, text=True, timeout=2,
+    )
+    if result.returncode:
+        raise OSError(f"Could not read Hyprland follow_mouse: {result.stderr.strip()}")
+    try:
+        value = json.loads(result.stdout)["int"]
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        raise OSError("Hyprland returned an invalid follow_mouse value") from error
+    if type(value) is not int or value not in (0, 1, 2, 3):
+        raise OSError("Hyprland returned an unsupported follow_mouse value")
+    return value
+
+
+def set_follow_mouse(value):
+    expression = f"hl.config({{ input = {{ follow_mouse = {value} }} }})"
+    result = subprocess.run(
+        ["hyprctl", "eval", expression],
+        capture_output=True, text=True, timeout=2,
+    )
+    if result.returncode or "error:" in result.stdout.lower():
+        raise OSError(f"Could not set Hyprland follow_mouse: {result.stdout.strip()}")
+    if follow_mouse_value() != value:
+        raise OSError("Hyprland did not apply the temporary follow_mouse setting")
+
+
 def panel_select(command, entries):
     runtime = panel_runtime()
     lock_path = runtime / "wifi-menu.lock"
@@ -73,24 +102,37 @@ def panel_select(command, entries):
         except FileNotFoundError:
             pass
 
-        process = subprocess.Popen(
-            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True,
-        )
+        original_follow_mouse = follow_mouse_value()
         try:
-            pid_path.write_text(f"{process.pid}\n", encoding="ascii")
-            stdout, _ = process.communicate(input="\n".join(entries) + "\n")
+            # Keep keyboard focus on the menu while the pointer moves elsewhere.
+            # With follow_mouse=2, clicking another window transfers keyboard focus
+            # and Fuzzel's normal on-demand focus-loss behavior dismisses the menu.
+            set_follow_mouse(2)
+            process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                pid_path.write_text(f"{process.pid}\n", encoding="ascii")
+                stdout, _ = process.communicate(input="\n".join(entries) + "\n")
+            finally:
+                try:
+                    if pid_path.read_text(encoding="ascii").strip() == str(process.pid):
+                        pid_path.unlink()
+                except FileNotFoundError:
+                    pass
+
+            if process.returncode or not stdout.strip().isdecimal():
+                return None
+            index = int(stdout)
+            return index if index < len(entries) else None
         finally:
             try:
-                if pid_path.read_text(encoding="ascii").strip() == str(process.pid):
-                    pid_path.unlink()
-            except FileNotFoundError:
-                pass
-
-        if process.returncode or not stdout.strip().isdecimal():
-            return None
-        index = int(stdout)
-        return index if index < len(entries) else None
+                set_follow_mouse(original_follow_mouse)
+            finally:
+                # Let a second Waybar click observe the held toggle lock even if
+                # Fuzzel dismissed itself on the focus-changing click.
+                time.sleep(0.25)
     finally:
         fcntl.flock(lock_fd, fcntl.LOCK_UN)
         os.close(lock_fd)
