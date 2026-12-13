@@ -261,10 +261,22 @@ class DesktopTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertNotEqual(request(4, "hide"), first)
             visible_as("hide")
+            self.run_action("bar")
+            visible_as("show")
+            self.run_action("bar")
+            visible_as("hide")
         finally:
             for child in children:
                 with suppress(ProcessLookupError):
                     os.kill(child, signal.SIGTERM)
+
+    def test_quick_settings_uses_compact_menu(self):
+        self.run_action("settings", CHOOSE="Solid background")
+        entries = (self.root / "menu").read_text().splitlines()
+        self.assertEqual(entries[:5], ["Wi-Fi", "Bluetooth", "Sound", "Brightness", "Power profile"])
+        self.assertIn("Toggle keep awake", entries)
+        self.assertNotIn("System settings", entries)
+        self.assertIn(["awww", "kill", "--namespace", "graphite"], self.calls())
 
     def test_screenshot_copies_and_saves_to_xdg_path(self):
         self.run_action("screenshot-save")

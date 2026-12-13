@@ -1,51 +1,69 @@
 # Graphite Hyprland
 
-**Portable desktop snapshot (v2.0.0-rc.2).** Incorporates the reference laptop's simplified Waybar and quick settings and the verified-on-laptop Wi-Fi popup behavior. The combined installer has not yet completed a fresh native Arch validation or graphical acceptance run. Stable v1 and the tested v2.0.0-rc.1 remain available.
+A minimal, standalone Hyprland desktop for Arch Linux. Opaque graphite surfaces, instant transitions, keyboard-first controls, and a small set of carefully chosen applications.
 
-A standalone Arch Linux desktop with an opaque graphite palette, square windows, Foot, and Thunar. Press **Super+J** to toggle Waybar. Hyprland uses zero inner and outer gaps on regular workspaces, and 1px borders. Animations, blur, and shadows are disabled.
+**Current version:** 2.0.0-rc.2 · **Platform:** Arch Linux / Hyprland 0.57 Lua
 
-Press **Super+A** for Fuzzel, **Super+Enter** for Foot, **Super+G** for quick settings, and **Super+/** for searchable shortcuts. In Foot, **Ctrl+A** or **Ctrl+Shift+Alt+C** copies scrollback. Graphite includes clipboard history, screenshots, recording, offline OCR, media controls, systemd-managed Mako notifications, and a Hyprlock session.
+## Features
 
-## Install
+- Square, opaque windows, 1 px borders, zero regular-workspace gaps, no animations, blur, or shadows.
+- Foot terminal, Thunar file manager, Fuzzel launcher, and a toggleable Waybar.
+- Compact quick settings, Wi-Fi controls with outside-click dismissal, Mako notifications, and media controls.
+- Clipboard history, screenshots, region recording, offline OCR, and session locking.
+- A reversible installer, explicit package manifests, and local overrides for different hardware.
 
-Use an up-to-date Arch Linux system with a working graphics driver and a regular user account. Graphite targets Hyprland 0.57 Lua. The installer runs the Arch package transaction through sudo and manages configuration as your user.
+The reference laptop reports approximately **1.0 GiB idle RAM**, zero swap use, and no configuration errors or failed services after its system cleanup. Memory use varies by hardware, installed applications, and session services.
+
+## Installation
+
+Start with an up-to-date Arch Linux installation, a regular user account, and working graphics and networking. Run the following from a TTY or a different desktop session:
 
 ```sh
 sudo pacman -Syu --needed git python
 git clone https://github.com/rnk7v/graphite-hyprland.git
 cd graphite-hyprland
-git checkout portable-final
-./install.sh --dry-run --with laptop --with network --with power --with bluetooth --with keyring --with apps
 ./install.sh --with laptop --with network --with power --with bluetooth --with keyring --with apps
 ```
 
-Add `--with laptop` for brightness keys, `--with network` for NetworkManager Wi-Fi controls, `--with apps` for a browser and editors, or `--with visualizers` for CAVA and CMatrix. You can repeat `--with` to combine groups. Review the [core packages](packages/core.tsv), [optional groups](packages/optional.tsv), and [hardware notes](packages/hardware.md). If you handle packages yourself, run the package command shown by the preview as an administrator, then run `./install.sh --skip-packages`.
+Start the desktop with `start-hyprland`, or choose Hyprland in your login manager. The optional groups above are a convenient laptop setup; omit groups you do not need. Run `./install.sh --dry-run` with the same options to preview the transaction.
 
-On a desktop with pre-existing configuration, run from a TTY or a different session. Preview with `./install.sh --dry-run --replace`, then use `./install.sh --replace` to back up and replace the listed files. To upgrade, check out the desired release and rerun the installer from a TTY. Graphite preserves the originals from your first installation, restores the original Kitty configuration during the v1 upgrade, and reports locally edited managed files. To return to v1, run the v2 uninstaller before checking out and installing v1. Use `--skip-packages` for a configuration-only change when the target release's dependencies are installed.
+For existing configurations, hardware setup, or a configuration-only installation, see the [installation guide](docs/install.md). Graphite does not remove unrelated packages, change your bootloader, or migrate personal credentials.
 
-Run `start-hyprland` from a TTY or select **Hyprland** in your login manager. Graphite selects Bibata Modern Classic at 20 px. Install the cursor artwork separately to use the theme. [Cursor setup and optional system tuning](docs/system-setup.md)
+## Controls
 
-## New laptop notes
+| Shortcut | Action |
+| --- | --- |
+| Super + Enter | Terminal |
+| Super + A | Application launcher |
+| Super + J | Toggle status bar |
+| Super + G | Quick settings |
+| Super + E | File manager |
+| Super + V | Clipboard history |
+| Super + / | Search all shortcuts |
 
-Graphite installs the desktop, not a full disk image. Install Arch and the appropriate graphics driver first; enable and configure NetworkManager (and Bluetooth if needed) separately. Set your desired login shell, install the Bibata cursor artwork if desired, and migrate personal files and credentials separately. See [optional system setup](docs/system-setup.md) for TTY startup, keyring, and zram. The installer does not install Plasma, Quickshell, or ydotool and does not remove existing packages or disable unrelated services. The reference laptop reported about 1.0 GiB used at idle after cleanup; this is a machine-specific observation, not a hardware-independent guarantee. Personal shell configuration, game launchers, local overrides, Wi-Fi credentials and other private files are not bundled. The portable installer retains its own managed session lifecycle and fallback shell rather than copying the live home directory wholesale.
+See the [complete shortcut reference](docs/shortcuts.md).
 
-## Restore
-
-Use the same `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_STATE_HOME` as at installation.
+## Uninstall
 
 ```sh
 ./uninstall.sh --dry-run
 ./uninstall.sh
 ```
 
-Uninstall removes Graphite-created config files and restores originals, including file modes, access ACLs, user extended attributes, and symlink targets. Packages, backed-up files, local overrides, and session data stay in place. Start a new session to use the restored configuration.
+The installer restores managed originals and leaves unrelated files and installed packages alone. See [installation and recovery](docs/install.md) for details.
 
-## Reference
+## Documentation
 
+- [Installation and recovery](docs/install.md)
+- [Customization](docs/customization.md)
 - [Keyboard shortcuts](docs/shortcuts.md)
-- [Displays, wallpaper, apps, and local overrides](docs/customization.md)
+- [Optional system setup](docs/system-setup.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [Verification and graphical acceptance](docs/verification.md)
+- [Verification](docs/verification.md)
 - [Changelog](CHANGELOG.md)
-- [Licenses and upstream attribution](docs/attribution.md)
-- [Publication allowlist](publication.txt)
+
+## Status and licensing
+
+The default branch contains the current portable v2 snapshot. The combined installer still requires fresh native and graphical acceptance testing; the [v1.1.1 release](https://github.com/rnk7v/graphite-hyprland/releases/tag/v1.1.1) remains the previous stable release.
+
+Graphite includes adaptations of end-4 and contributors' dots-hyprland. See [licenses](LICENSE.md) and [attribution](docs/attribution.md) for file-level licensing and upstream sources.

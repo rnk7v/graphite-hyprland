@@ -59,7 +59,7 @@ for name, rule in pairs(rules) do
 end
 assert(environment.GRAPHITE_DESKTOP == root .. "/graphite/bin/desktop")
 assert(environment.XCURSOR_THEME == "Bibata-Modern-Classic" and environment.XCURSOR_SIZE == "20")
-assert(keys["SUPER + J"].handler.args:match("desktop\' bar$"))
+assert(keys["SUPER + J"].handler.args:match("desktop' bar$"))
 assert(not keys["SUPER + SHIFT + J"])
 assert(keys["SUPER + A"].handler.args:match("desktop' launcher$"))
 assert(keys["Print"].flags.locked)

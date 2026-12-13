@@ -1,6 +1,6 @@
 # Verification
 
-## Release candidate status
+## Validation status
 
 The published rc.1 passed 39 native Arch automated tests. The portable snapshot combines the later refinements, the tested-on-reference-laptop Wi-Fi interaction and toggle-style status bar. The combined tree has not yet completed the native suite or a fresh graphical acceptance run. The reference laptop's idle memory and service checks are not a substitute for installer validation. Do not treat this snapshot as a fully validated stable release.
 
@@ -18,9 +18,10 @@ Run `./tests/check.sh` as a regular user on Arch with the core packages, `git`, 
 Use a disposable Arch VM with graphics and audio, or spare hardware. Keep the guest base disk and its data separate from the candidate. For a local candidate, copy only a Git bundle created from the candidate branch into the guest.
 
 ```sh
-git bundle create graphite-candidate.bundle portable-final
+# From a checkout of main:
+git bundle create graphite-candidate.bundle main
 # In the disposable guest:
-git clone -b portable-final /path/to/graphite-candidate.bundle graphite-hyprland
+git clone -b main /path/to/graphite-candidate.bundle graphite-hyprland
 cd graphite-hyprland
 git rev-parse HEAD
 ./install.sh --dry-run --with apps

@@ -18,7 +18,7 @@
 | Locking or suspend fails | Review `lock.log` and `idle.log` in the session runtime directory. Graphite requests suspend after Hyprland confirms the lock. |
 | OCR fails or uses the wrong language | Run `tesseract --list-langs`. Check the selected region and `GRAPHITE_OCR_LANG`. |
 | The bar or selected wallpaper fails to start | Inspect `waybar.log` or `wallpaper.log` in the session runtime directory below. |
-| Waybar is stuck or needs to reload | Press Super+Ctrl+R to restart it. `"$GRAPHITE_DESKTOP" bar-reset` restarts it hidden. Reload Hyprland to clear the pin state as well. |
+| Waybar is stuck or needs to reload | Press Super+Ctrl+R to restart it. `"$GRAPHITE_DESKTOP" bar-reset` restarts it hidden. Use Super+J to toggle visibility after a restart. |
 
 Session logs are under `$XDG_RUNTIME_DIR/graphite-$HYPRLAND_INSTANCE_SIGNATURE/`. Use the log for the failing component. For a package or hardware issue, include package versions and relevant error lines when reporting it. Review any logs for personal path and device information before sharing.
 

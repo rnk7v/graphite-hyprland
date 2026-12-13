@@ -1,0 +1,40 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: graphite-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arch:
+    name: Arch Linux checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run the native suite in an isolated Arch container
+        shell: bash
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/source:ro" archlinux:base-devel bash -euc '
+            core=()
+            while read -r name rest; do
+              [[ -z $name || $name == \#* ]] || core+=("$name")
+            done < /source/packages/core.tsv
+            pacman -Syu --noconfirm --needed git lua shellcheck "${core[@]}"
+            useradd --create-home --shell /bin/bash graphite
+            mkdir /opt/graphite
+            cp -a /source/. /opt/graphite/
+            chown -R graphite:graphite /opt/graphite
+            runuser -u graphite -- bash -c "cd /opt/graphite && ./tests/check.sh"
+          '
