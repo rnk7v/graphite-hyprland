@@ -2,7 +2,7 @@
 
 ## Validation status
 
-The published rc.1 passed 39 native Arch automated tests. The portable snapshot combines the later refinements, the tested-on-reference-laptop Wi-Fi interaction and toggle-style status bar. The combined tree has not yet completed the native suite or a fresh graphical acceptance run. The reference laptop's idle memory and service checks are not a substitute for installer validation. Do not treat this snapshot as a fully validated stable release.
+The published rc.1 passed 39 native Arch automated tests. The portable snapshot combines the later refinements, the tested-on-reference-laptop Wi-Fi interaction and toggle-style status bar. The [December 13, 2026 Arch container workflow](https://github.com/rnk7v/graphite-hyprland/actions/runs/49126304128) passed all 42 automated tests, 172 binding checks and the static/isolated suite on implementation commit `d17c2ac`. Full graphical acceptance on a fresh machine is still pending. The reference laptop's idle memory and service checks are not a substitute for hardware validation.
 
 Run `./tests/check.sh` as a regular user on Arch with the core packages, `git`, `lua`, and `shellcheck` installed. It uses a disposable XDG tree and supplies test processes in place of capture, display, and power commands.
 

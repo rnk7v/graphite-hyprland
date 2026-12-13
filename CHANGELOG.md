@@ -9,7 +9,7 @@
 - Restore Ctrl+A scrollback copying while keeping the alternate shortcut.
 - Handle Ctrl+Enter and unused extended Ctrl+punctuation sequences in the fallback Zsh editor.
 - Add optional fullscreen CAVA and CMatrix launchers that preserve the originating shell, with adjustable cell dimensions for different displays.
-- Consolidate the portable desktop on the default branch and document fresh installation, recovery, and validation. Native regression and graphical acceptance remain pending.
+- Consolidate the portable desktop on the default branch and document fresh installation, recovery, and validation. All 42 automated tests and static configuration checks passed in the Arch CI run; full graphical acceptance remains pending.
 
 ## v2.0.0-rc.1
 

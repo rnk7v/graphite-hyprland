@@ -2,6 +2,8 @@
 
 A minimal, standalone Hyprland desktop for Arch Linux. Opaque graphite surfaces, instant transitions, keyboard-first controls, and a small set of carefully chosen applications.
 
+[![Checks](https://github.com/rnk7v/graphite-hyprland/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/rnk7v/graphite-hyprland/actions/workflows/checks.yml)
+
 **Current version:** 2.0.0-rc.2 · **Platform:** Arch Linux / Hyprland 0.57 Lua
 
 ## Features
@@ -64,6 +66,6 @@ The installer restores managed originals and leaves unrelated files and installe
 
 ## Status and licensing
 
-The default branch contains the current portable v2 snapshot. The combined installer still requires fresh native and graphical acceptance testing; the [v1.1.1 release](https://github.com/rnk7v/graphite-hyprland/releases/tag/v1.1.1) remains the previous stable release.
+The default branch contains the current portable v2 snapshot. The [Arch automated suite](https://github.com/rnk7v/graphite-hyprland/actions/runs/49126304128) passed all 42 tests, 172 binding checks and static configuration checks on December 13, 2026. Full graphical acceptance on a fresh machine remains unverified; the [v1.1.1 release](https://github.com/rnk7v/graphite-hyprland/releases/tag/v1.1.1) remains the previous stable release.
 
 Graphite includes adaptations of end-4 and contributors' dots-hyprland. See [licenses](LICENSE.md) and [attribution](docs/attribution.md) for file-level licensing and upstream sources.
