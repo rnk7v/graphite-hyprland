@@ -31,8 +31,10 @@ def select(prompt, entries):
         "--width", "42", "--minimal-lines", "--prompt", f"{prompt} ",
     ]
     if os.environ.get("GRAPHITE_PANEL") == "1":
+        # Focus-follows-mouse can briefly focus the window beneath this popup while
+        # the pointer crosses the gap below Waybar. Do not let that dismiss the menu.
         command += ["--anchor", "top-right", "--x-margin", "8", "--y-margin", "36",
-                    "--keyboard-focus", "on-demand"]
+                    "--keyboard-focus", "on-demand", "--no-exit-on-keyboard-focus-loss"]
     result = subprocess.run(command, input="\n".join(entries) + "\n", text=True, capture_output=True)
     if result.returncode or not result.stdout.strip().isdecimal():
         return None
