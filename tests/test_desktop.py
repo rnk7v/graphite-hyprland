@@ -349,6 +349,7 @@ class DesktopTests(unittest.TestCase):
         chooser, = [call for call in calls if call[0] == "fuzzel"]
         self.assertIn("top-right", chooser)
         self.assertIn("on-demand", chooser)
+        self.assertIn("--no-exit-on-keyboard-focus-loss", chooser)
         connect, = [call for call in calls if "connect" in call]
         self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
         rows = (self.root / "menu").read_text().splitlines()
