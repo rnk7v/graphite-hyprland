@@ -36,7 +36,7 @@ if name == "hyprctl":
         value = int(value_file.read_text() if value_file.exists() else os.environ.get("FOLLOW_MOUSE", "1"))
         print(json.dumps({"option": "input:follow_mouse", "int": value, "set": True}))
     elif len(args) == 2 and args[0] == "eval":
-        match = re.search(r"follow_mouse\\s*=\\s*([0-3])", args[1])
+        match = re.search(r"follow_mouse\s*=\s*([0-3])", args[1])
         if not match:
             sys.exit(1)
         (root / "follow_mouse").write_text(match.group(1))
