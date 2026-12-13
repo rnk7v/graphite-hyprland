@@ -105,6 +105,7 @@ def select(prompt, entries):
         "--width", "40", "--minimal-lines", "--prompt", f"{prompt} ",
     ]
     if os.environ.get("GRAPHITE_PANEL") == "1":
+        # Align the popup with Waybar’s 30px bottom edge so the pointer crosses no focus gap.
         command += [
             "--anchor", "top-right", "--x-margin", "8", "--y-margin", "30",
             "--horizontal-pad", "10", "--vertical-pad", "6", "--inner-pad", "4",
@@ -117,6 +118,7 @@ def select(prompt, entries):
         return None
     index = int(result.stdout)
     return index if index < len(entries) else None
+
 
 def label(text):
     return "".join(char if char.isprintable() else "�" for char in text)
