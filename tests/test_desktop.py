@@ -3,7 +3,6 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import subprocess
 import tempfile
@@ -43,9 +42,9 @@ if name == "hyprctl":
             }]}}
         }))
     elif len(args) == 2 and args[0] == "eval":
-        if "graphiteWifiDismissBind = hl.bind" in args[1]:
+        if "graphiteWifiDismissBind = hl.bind" in args[1] and "set_enabled(true)" in args[1]:
             (root / "dismiss-bind").write_text("1")
-        elif "graphiteWifiDismissBind:unbind()" in args[1]:
+        elif "graphiteWifiDismissBind:set_enabled(false)" in args[1]:
             (root / "dismiss-bind").write_text("0")
         else:
             sys.exit(1)
@@ -381,7 +380,7 @@ class DesktopTests(unittest.TestCase):
         bind_calls = [call for call in calls if call[0] == "hyprctl" and call[1:2] == ["eval"]]
         self.assertEqual(len(bind_calls), 2)
         self.assertIn("non_consuming = true", bind_calls[0][2])
-        self.assertIn("graphiteWifiDismissBind:unbind()", bind_calls[1][2])
+        self.assertIn("graphiteWifiDismissBind:set_enabled(false)", bind_calls[1][2])
         connect, = [call for call in calls if "connect" in call]
         self.assertEqual(connect[-3:], ["22:33:44:55:66:77", "ifname", "wlan0"])
         rows = (self.root / "menu").read_text().splitlines()
