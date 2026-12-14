@@ -37,6 +37,10 @@ Screenshots and recordings go into `Screenshots` and `Recordings` under your XDG
 "${XDG_CONFIG_HOME:-$HOME/.config}/graphite/bin/desktop" clipboard-wipe
 ```
 
+## Lock screen
+
+Super+L opens a pure black Hyprlock screen. There is deliberately no clock, cursor, password field or visible failure feedback. Type your account password and press Enter to unlock; an empty submission is ignored. The lock is still authenticated by Hyprlock, not a display-off shortcut. If you need visible feedback or a clearer distinction from sleep, back up `${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf` and add a native label and input-field using the [Hyprlock configuration reference](https://wiki.hypr.land/Hypr-Ecosystem/hyprlock/). Test lock and unlock before relying on a customized configuration.
+
 Suspend defaults to 15 minutes of inactivity, after locking at five minutes and turning displays off at ten. **Toggle keep awake** in quick settings applies an idle inhibitor for the session. The suspend shortcut waits for Hyprland to confirm the lock before asking systemd to sleep.
 
 ## Optional visualizers and keyboard behavior

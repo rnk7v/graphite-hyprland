@@ -15,6 +15,7 @@
 | Terminal looks wrong | Open a fresh Foot window with Super+Enter and run `foot --check-config`. Graphite's normal, drop-down, and Wi-Fi terminals use the same config. |
 | Audio or recorded audio is absent | Check `wpctl status` and `pactl get-default-sink` in the session. Recording uses the default sink's monitor through PipeWire's PulseAudio compatibility. |
 | Portal screen sharing fails | Check `systemctl --user status xdg-desktop-portal-hyprland` and confirm the user session received the correct `WAYLAND_DISPLAY`. |
+| Lock screen is completely black | This is intentional. Type your account password and press Enter; there is no visible feedback. If the display has powered off, wake it first. See [lock-screen customization](customization.md#lock-screen) for visible widgets. |
 | Locking or suspend fails | Review `lock.log` and `idle.log` in the session runtime directory. Graphite requests suspend after Hyprland confirms the lock. |
 | OCR fails or uses the wrong language | Run `tesseract --list-langs`. Check the selected region and `GRAPHITE_OCR_LANG`. |
 | The bar or selected wallpaper fails to start | Inspect `waybar.log` or `wallpaper.log` in the session runtime directory below. |

@@ -51,6 +51,12 @@ GRUB_TERMINAL_OUTPUT=console
 
 On a standard Arch GRUB layout, run `sudo grub-mkconfig -o /boot/grub/grub.cfg` and `sudo grub-script-check /boot/grub/grub.cfg` before rebooting. Use your confirmed path if it differs. Revert by restoring the defaults backup and regenerating the configuration.
 
+### Optional quiet startup
+
+Once normal boot and TTY recovery have been verified, GRUB users can opt into a hidden one-second menu by setting `GRUB_TIMEOUT_STYLE=hidden` and `GRUB_TIMEOUT=1` in `/etc/default/grub`. Keep recovery entries and verify that the menu can still be opened with Esc (firmware and keyboard behavior vary). To reduce ordinary boot output, preserve the existing kernel arguments and consider adding `quiet loglevel=3 systemd.show_status=auto rd.udev.log_level=3` to `GRUB_CMDLINE_LINUX_DEFAULT`; avoid duplicate or conflicting arguments. Rebuild and check the generated GRUB configuration as above. Restore the saved defaults and regenerate if needed.
+
+Firmware messages, filesystem-check output and shutdown warnings may still appear. Do not disable filesystem checks, the hardware watchdog, or system diagnostics merely to hide messages. Investigate stale custom boot entries individually rather than removing other operating systems indiscriminately. Plymouth removal, initramfs changes and authentication customization are outside the portable installer; the correct procedure depends on the existing system. See [ArchWiki silent boot](https://wiki.archlinux.org/title/Silent_boot).
+
 ## Compressed swap in RAM
 
 Check `swapon --show` and review existing swap, hibernation, and generator configuration. Install Arch's `zram-generator` and add the following to `/etc/systemd/zram-generator.conf` with `sudoedit` if this machine has no generator configuration yet. The expression sizes the device against the laptop's available RAM. Keep the target machine's disk swap and resume configuration if it hibernates. [zram-generator configuration manual](https://man.archlinux.org/man/zram-generator.conf.5)

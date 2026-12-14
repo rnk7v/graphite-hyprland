@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.0-rc.3
+
+- Reduce Hyprlock to a pure black screen with no visible widgets, cursor or animations. Type the account password and press Enter to unlock; empty input is ignored.
+- Document the invisible lock input, recovery and optional quiet GRUB startup. Keep the installer strictly per-user; do not modify PAM, filesystem checks, watchdogs or system logging automatically.
+- The lock-screen design was exercised on the reference laptop. Automated checks for this revision and fresh-machine graphical acceptance remain pending.
+
 ## v2.0.0-rc.2
 
 - Incorporate the Wi-Fi popup fixes: outside-click dismissal, toggle on second icon click, smaller popup and persistent focus behavior.

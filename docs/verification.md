@@ -34,7 +34,7 @@ start-hyprland
 2. Press **Super+J** to show and hide Waybar. Restart Waybar through **Super+Ctrl+R** and check visibility is preserved. Terminate only the session's recorded Waybar process and use the shortcut to verify recovery. Open the Wi-Fi menu, move the pointer in and out, select a network, toggle the menu with a second icon click, and check that clicking outside dismisses it.
 3. Send a Mako notification and check one Mako and one Hyprpolkitagent process. Log out from the session menu. Check the Graphite user units stop, then start a second native session and check they return.
 4. Copy two test strings and restore the first with **Super+V**. Save a screenshot, capture a frozen region, OCR test text, record to a file, and check selected wallpaper persistence. Verify screen sharing with a portal client.
-5. Verify lock and unlock, idle behavior, and suspend and resume wherever the guest or test hardware supports them. Check target-specific drivers, brightness, profiles, and Wi-Fi on disposable hardware with those features.
+5. Press **Super+L** and confirm the black screen, hidden cursor and absence of input widgets. Verify empty Enter and an incorrect password do not unlock, then verify the correct password restores the session. Check idle behavior, Keep Awake, and suspend and resume wherever the guest or test hardware supports them. Check target-specific drivers, brightness, profiles, and Wi-Fi on disposable hardware with those features.
 6. Exercise replacement and upgrade against the last stable release. Use matching config, data, and state paths throughout.
 
    ```sh
